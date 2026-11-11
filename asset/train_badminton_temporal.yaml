@@ -1,0 +1,98 @@
+# HeatFormer (iter 3) + temporal attention on badminton multi-view sequences.
+# Copy of train_iter3.yaml with: 5 views, badminton data, no adversarial loss, TEMPORAL on.
+#
+# Paths are not stored here. Set them with environment variables (or fill the two keys below):
+#   HEATFORMER_ROOT_DIR       repo root (default: <cwd>/HeatFormer)
+#   HEATFORMER_BASE_DATA_DIR  SMPL files and joint regressors (default: <cwd>/HeatFormer/data/base_data)
+#   BADMINTON_CROPS_ROOT      badminton crop files           (or DATASET.BADMINTON_ROOT)
+#   HEATFORMER_CKPT           model_best_iter3.pth.tar       (or MODEL.PRETRAINED)
+DEBUG : False
+DEBUG_ITER : 5
+J_regressor : 'J_regressor_h36m_correct.npy'
+LOGDIR : outputs/train_badminton_temporal
+DEVICE : cuda
+EPOCH : 50
+DRY_RUN : False
+NUM_WORKERS : 4
+DATASET:
+  NUM_JOINTS: 17
+  NUM_VIEWS: 5                      # must equal len(USE_VIEWS)
+  USE_VIEWS: [0, 2, 4, 7, 9]
+  BADMINTON_ROOT: ''
+  BADMINTON_FAKE: False
+  SPLIT:                            # by match; TRAIN empty = all other matches
+    TRAIN: []
+    VAL: ['250216_1', '250216_2', '250216_4']
+    TEST: ['250111_1', '250111_2']
+  SCALE_FACTOR: 0.0
+  ROT_FACTOR: 0
+  sigma: 3
+  IMG_SIZE: 384
+  HEATMAP_SIZE: 96
+  AD_IMG_SIZE: 256
+  FLIP: False
+LOSS:
+  CUMSUM: False
+  KP_2D: 0.01
+  KP_3D: 0.05
+  BETA: 0.0005
+  GLOBAL_ORIENT: 0.001
+  POSE: 0.001
+  ADVERSARIAL: 0.0
+  VERTS: 0.0003
+  NORMAL_VECTOR: 0.0
+  VERTS_ALL: True
+  HEATMAP: [0.001, 0.003, 0.005]
+TRAIN:
+  BATCH_SIZE: 1                     # sequences per batch; frames per batch = BATCH_SIZE * SEQ_LEN
+  DATASETS: ['badminton']
+  EVAL_DATASETS: 'badminton'
+  LR_STEP: [30, 40]
+  LR_FACTOR: 0.2
+  LR: 0.00001
+  WD: 0.0
+  DISC_LR: 0.00001
+  DISC_WD: 0.0
+
+MODEL:
+  PRETRAINED: ''
+  TEMPORAL:
+    ENABLE: True
+    SEQ_LEN: 16
+    WINDOW_STRIDE: 8
+    DIM: 512
+    HEADS: 8
+    MAX_LEN: 64
+    ALIGN: 'gt'                     # 'pgt' = no ground truth needed at inference
+    FUSER_CHUNK: 2                  # frames per call of the frozen fuser (memory)
+  ADAFUSE:
+    PRETRAINED: 'lib/models/pretrain/adafuse.pth.tar'
+  VIT:
+    HM_PRETRAINED: 'lib/models/pretrain/HeatEncoder.pth.tar'   # non-empty = HeatEncoder stays frozen
+    HM_SIZE: 256
+  HEATMAP: default
+  ITERS : 3
+  TYPE : 'transformer_decoder_spin'
+  FUSE_TYPE: 'SCORE'
+  QUERY_TYPE: 3
+  ENCODER:
+    DEPTH: 2
+    HEADS: 8
+  DECODER:
+    DEPTH: 2
+    HEADS: 8
+
+POSE_RESNET:
+  PRETRAINED: 'lib/models/pretrain/heatmapper.pth.tar'
+  FINAL_CONV_KERNEL: 1
+  DECONV_WITH_BIAS: False
+  NUM_DECONV_LAYERS: 3
+  NUM_DECONV_FILTERS:
+  - 256
+  - 256
+  - 256
+  NUM_DECONV_KERNELS:
+  - 4
+  - 4
+  - 4
+  NUM_LAYERS: 152

@@ -34,6 +34,7 @@ from lib.utils.utils import move_dict_to_device, AverageMeter
 from lib.utils.render import render_mesh
 from lib.utils.geometry import aa_to_rotmat
 from lib.utils.eval_utils import batch_compute_similarity_transform_torch
+from lib.utils.temporal_utils import fold_time
 
 logger = logging.getLogger(__name__)
 
@@ -158,13 +159,19 @@ class Trainer():
         for i,target in enumerate(batch_generator):
             move_dict_to_device(target, self.device)
 
+            # sequence batches (B, T, V, ...) are flattened to (B*T, V, ...); the loss needs no change
+            seq_kwargs = {}
+            if self.cfg.MODEL.TEMPORAL.ENABLE:
+                target, seq_len = fold_time(target)
+                seq_kwargs['seq_len'] = seq_len
+
             batch_size, n_view = target['inp'].shape[:2]
 
             timer['data'] = time.time() - start
             start = time.time()
             
             ### predict for all iterations
-            preds_all = self.model(target, epoch=epoch)
+            preds_all = self.model(target, epoch=epoch, **seq_kwargs)
 
             timer['forward'] = time.time() - start
             start = time.time()
@@ -304,9 +311,14 @@ class Trainer():
         for i, target in enumerate(batch_generator):
             move_dict_to_device(target, self.device)
 
+            seq_kwargs = {}
+            if self.cfg.MODEL.TEMPORAL.ENABLE:
+                target, seq_len = fold_time(target)
+                seq_kwargs['seq_len'] = seq_len
+
             batch_size, n_view = target['inp'].shape[:2]
             with torch.no_grad():
-                preds = self.model(target)[-1]
+                preds = self.model(target, **seq_kwargs)[-1]
 
             sample, n_kp, _ = preds['regress_joints'].shape
             pred_j3d = preds['regress_joints'].view(-1, n_kp, 3).detach().cpu().numpy()

@@ -6,6 +6,11 @@ from torch.utils.data import DataLoader
 
 
 def get_loaders_multiview(cfg):
+    if 'badminton' in cfg.TRAIN.DATASETS:
+        assert cfg.TRAIN.DATASETS == ['badminton'], 'badminton cannot be mixed with other datasets'
+        from lib.dataset.badminton_sequence import get_badminton_loaders
+        return get_badminton_loaders(cfg)
+
     batch_size = cfg.TRAIN.BATCH_SIZE
     train_db = []
     for dataset_name in cfg.TRAIN.DATASETS:

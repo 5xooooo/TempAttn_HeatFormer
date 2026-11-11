@@ -21,8 +21,10 @@ from yacs.config import CfgNode as CN
 
 # CONSTANTS
 cur_dir = os.getcwd()
-ROOT_DIR = osp.join(cur_dir, 'HeatFormer')
-BASE_DATA_DIR = osp.join(cur_dir, 'HeatFormer/data/base_data')
+# The two environment variables below are optional overrides; without them the
+# paths are exactly the ones used by the official code.
+ROOT_DIR = os.environ.get('HEATFORMER_ROOT_DIR', osp.join(cur_dir, 'HeatFormer'))
+BASE_DATA_DIR = os.environ.get('HEATFORMER_BASE_DATA_DIR', osp.join(cur_dir, 'HeatFormer/data/base_data'))
 DB_DIR = osp.join(cur_dir, 'HeatFormer/data/preprocessed_data')
 IMG_DIR = osp.join(cur_dir, 'HeatFormer/data/dataset')
 MPII3D_DIR = osp.join(ROOT_DIR, 'mpi_inf_3dhp')
@@ -71,6 +73,20 @@ cfg.DATASET.IMG_SIZE = 384
 cfg.DATASET.HEATMAP_SIZE = 96
 cfg.DATASET.FLIP = True
 
+# ---- badminton multi-view data (lib/dataset/badminton.py) ----
+# Camera ids used for every sample, in this order.
+cfg.DATASET.USE_VIEWS = [0, 2, 4, 7, 9]
+# Directory with the per-rally crop files (<match>/<rally>_<player>.npz + .pack).
+# Empty -> environment variable BADMINTON_CROPS_ROOT.
+cfg.DATASET.BADMINTON_ROOT = ''
+# True -> random tensors with the real shapes instead of reading BADMINTON_ROOT.
+cfg.DATASET.BADMINTON_FAKE = False
+# Split by match id. TRAIN empty = every match that is not in VAL or TEST.
+cfg.DATASET.SPLIT = CN()
+cfg.DATASET.SPLIT.TRAIN = []
+cfg.DATASET.SPLIT.VAL = []
+cfg.DATASET.SPLIT.TEST = []
+
 cfg.LOSS = CN()
 cfg.LOSS.CUMSUM = False
 cfg.LOSS.KP_2D = 0.0
@@ -117,8 +133,23 @@ cfg.MODEL.QUERY_TYPE = 1
 cfg.MODEL.ALL_EST = False
 cfg.MODEL.DIFF_V = True
 cfg.MODEL.DIFF_ONLY = False
-cfg.MODEL.PRETRAINED = ''
+cfg.MODEL.PRETRAINED = ''  # full HeatFormer checkpoint; empty -> environment variable HEATFORMER_CKPT
 cfg.MODEL.WITH_IMG = True
+
+# ---- temporal attention (lib/models/temporal.py), off by default ----
+cfg.MODEL.TEMPORAL = CN()
+cfg.MODEL.TEMPORAL.ENABLE = False
+cfg.MODEL.TEMPORAL.SEQ_LEN = 16        # frames per window (T)
+cfg.MODEL.TEMPORAL.WINDOW_STRIDE = 8   # step between window starts, in frames of the rally
+cfg.MODEL.TEMPORAL.DIM = 512           # width of the temporal attention layer
+cfg.MODEL.TEMPORAL.HEADS = 8
+cfg.MODEL.TEMPORAL.MAX_LEN = 64        # longest T the positional encoding supports
+# Root position used to place the current SMPL estimate when drawing its heatmap:
+# 'gt' = target['c_3d'] (same as lib/models/HeatFormer.py),
+# 'pgt' = triangulated joints from the fuser (same as lib/models/HeatFormer_pseudo_gt.py).
+cfg.MODEL.TEMPORAL.ALIGN = 'gt'
+# Frames per call of the (frozen) fuser; its epipolar fusion needs ~3.5 GB per frame. 0 = all at once.
+cfg.MODEL.TEMPORAL.FUSER_CHUNK = 2
 
 cfg.MODEL.ENCODER = CN()
 cfg.MODEL.ENCODER.DIM = 2048

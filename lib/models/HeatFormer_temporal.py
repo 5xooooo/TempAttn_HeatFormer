@@ -19,8 +19,8 @@ class HeatFormerTemporal(HeatFormerEncoderDecoder):
          with one temporal module shared by all iterations;
       2. the number of views is read from the input instead of cfg.DATASET.NUM_VIEWS
          (the fuser is still built for cfg.DATASET.NUM_VIEWS, so the two must match);
-         the frozen fuser is called on a few frames at a time (MODEL.TEMPORAL.FUSER_CHUNK)
-         and the frozen modules stay in eval mode during training;
+         the frozen modules stay in eval mode during training and are called on a few
+         frames at a time (MODEL.TEMPORAL.FUSER_CHUNK / IMAGE_CHUNK) to bound peak memory;
       3. cfg.MODEL.TEMPORAL.ALIGN = 'pgt' places the SMPL estimate with the fuser's
          triangulated joints instead of target['c_3d'].
     The time axis is already folded into the batch: every tensor in target is (B*T, V, ...).
@@ -42,6 +42,7 @@ class HeatFormerTemporal(HeatFormerEncoderDecoder):
         assert tcfg.ALIGN in ('gt', 'pgt'), f'unknown MODEL.TEMPORAL.ALIGN {tcfg.ALIGN}'
         self.align = tcfg.ALIGN
         self.fuser_chunk = tcfg.FUSER_CHUNK
+        self.image_chunk = tcfg.IMAGE_CHUNK
 
     # Modules that never receive gradients. They are kept in eval mode so that their
     # BatchNorm statistics stay those of the checkpoint and their output for a frame
@@ -55,6 +56,19 @@ class HeatFormerTemporal(HeatFormerEncoderDecoder):
         if not self.fuse_encoder_train:
             self.fuse_encoder.eval()
         return self
+
+    def run_frozen(self, module, x):
+        """module(x), self.image_chunk images at a time. Only for per-image modules that are
+        frozen and in eval mode: the result equals one call on everything, with less peak memory."""
+        chunk = self.image_chunk
+        if chunk <= 0 or x.shape[0] <= chunk:
+            return module(x)
+        return torch.cat([module(x[i:i + chunk]) for i in range(0, x.shape[0], chunk)], dim=0)
+
+    def encode_heatmap(self, heatmap):
+        if self.fuse_encoder_train:
+            return self.fuse_encoder(heatmap)
+        return self.run_frozen(self.fuse_encoder, heatmap)
 
     def run_fuser(self, target):
         """self.fuser(target), a few frames at a time.
@@ -121,11 +135,11 @@ class HeatFormerTemporal(HeatFormerEncoderDecoder):
 
             # image feature
             vit_inp = rearrange(target['ad_inp'], 'b v c h w -> (b v) c h w')
-            img_feat = self.img_backbone(vit_inp[..., 32:-32])    # (batch * n_view 1280 16 12)
+            img_feat = self.run_frozen(self.img_backbone, vit_inp[..., 32:-32])    # (batch * n_view 1280 16 12)
 
         # HeatEncoder
         with torch.set_grad_enabled(self.fuse_encoder_train):
-            hm_feat = self.fuse_encoder(heatmap)                  # (batch * n_view 1024 16 12)
+            hm_feat = self.encode_heatmap(heatmap)                # (batch * n_view 1024 16 12)
 
         # Estimate global orient
         with torch.no_grad():
@@ -139,7 +153,7 @@ class HeatFormerTemporal(HeatFormerEncoderDecoder):
         for iter in range(self.cfg.MODEL.ITERS + 1):
             if iter>0:
                 with torch.set_grad_enabled(self.fuse_encoder_train):
-                    hm_smpl_feat = self.fuse_encoder(heatmap_smpl)
+                    hm_smpl_feat = self.encode_heatmap(heatmap_smpl)
 
                 if self.cfg.MODEL.WITH_IMG:
                     kv_x = torch.cat([img_feat, hm_feat], dim=-3) # (batch * n_view C h w)

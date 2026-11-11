@@ -65,6 +65,7 @@ MODEL:
     MAX_LEN: 64
     ALIGN: 'gt'                     # 'pgt' = no ground truth needed at inference
     FUSER_CHUNK: 2                  # frames per call of the frozen fuser (memory)
+    IMAGE_CHUNK: 20                 # images per call of the frozen image ViT / HeatEncoder (memory)
   ADAFUSE:
     PRETRAINED: 'lib/models/pretrain/adafuse.pth.tar'
   VIT:

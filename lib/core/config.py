@@ -150,6 +150,8 @@ cfg.MODEL.TEMPORAL.MAX_LEN = 64        # longest T the positional encoding suppo
 cfg.MODEL.TEMPORAL.ALIGN = 'gt'
 # Frames per call of the (frozen) fuser; its epipolar fusion needs ~3.5 GB per frame. 0 = all at once.
 cfg.MODEL.TEMPORAL.FUSER_CHUNK = 2
+# Images (frames x views) per call of the other frozen per-image modules (image ViT, HeatEncoder). 0 = all at once.
+cfg.MODEL.TEMPORAL.IMAGE_CHUNK = 20
 
 cfg.MODEL.ENCODER = CN()
 cfg.MODEL.ENCODER.DIM = 2048

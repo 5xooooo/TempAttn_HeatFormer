@@ -1,6 +1,8 @@
 # Environment for TempAttn_HeatFormer on the shared lab server.
 #
-#   source env.sh          # from anywhere; sets paths, Python and one free GPU
+#   source env.sh          # from anywhere; sets paths and Python
+#
+# It does not choose a GPU: pass --gpu N to each run (N = nvidia-smi number).
 #
 # Everything below can be overridden by exporting the variable before sourcing,
 # e.g. `export BADMINTON_CROPS_ROOT=/my/crops; source env.sh`.
@@ -25,19 +27,10 @@ for _p in "$HEATFORMER_BASE_DATA_DIR/SMPL_NEUTRAL.pkl" "$BADMINTON_CROPS_ROOT" "
     if [ ! -e "$_p" ]; then echo "[env.sh] missing: $_p"; _heatformer_ok=0; fi
 done
 
-# Pick one GPU that nobody is using (< 1 GB used), unless CUDA_VISIBLE_DEVICES is already set.
-if [ -z "${CUDA_VISIBLE_DEVICES:-}" ] && command -v nvidia-smi >/dev/null 2>&1; then
-    _gpu=$(nvidia-smi --query-gpu=index,memory.used --format=csv,noheader,nounits \
-           | awk -F', ' '$2 < 1000 {print $1; exit}')
-    if [ -n "$_gpu" ]; then
-        export CUDA_VISIBLE_DEVICES=$_gpu
-    else
-        echo "[env.sh] no free GPU right now; set CUDA_VISIBLE_DEVICES yourself"
-    fi
-fi
+# GPU numbers given to --gpu / CUDA_VISIBLE_DEVICES follow nvidia-smi.
+export CUDA_DEVICE_ORDER=PCI_BUS_ID
 
 echo "[env.sh] repo   $HEATFORMER_ROOT_DIR"
 echo "[env.sh] python $(command -v python)"
-echo "[env.sh] GPU    ${CUDA_VISIBLE_DEVICES:-<not set>}"
 [ $_heatformer_ok = 1 ] && echo "[env.sh] data, checkpoint and SMPL files found"
-unset _p _gpu _heatformer_ok
+unset _p _heatformer_ok

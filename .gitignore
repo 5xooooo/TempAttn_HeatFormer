@@ -1,0 +1,40 @@
+# bytecode / caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# outputs and logs
+outputs/
+logs/
+LOG/
+VAL_RES/
+
+# weights and arrays
+*.pth
+*.pth.*
+*.pt
+*.npz
+*.npy
+*.pkl
+*.ckpt
+*.pack
+
+# videos
+*.mp4
+*.avi
+*.mov
+*.mkv
+
+# images (figures shipped with the official repo stay tracked)
+*.jpg
+*.jpeg
+*.png
+*.bmp
+*.gif
+!asset/images/*.png
+
+# local data / environments
+data/
+lib/models/pretrain/
+venv/
+.venv/

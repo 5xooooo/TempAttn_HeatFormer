@@ -1,12 +1,14 @@
 """
-Sequence inference: run HeatFormer + temporal attention over whole rallies and save the predictions.
+Inference over whole rallies, saving per-frame predictions in one format for both models.
 
-    python tools/infer_sequence.py --cfg asset/train_badminton_temporal.yaml \
-        --split test --max_rallies 2 --out outputs/infer
+    python tools/infer_sequence.py --cfg asset/badminton_temporal.yaml --split test --max_rallies 2 --out outputs/infer
+    python tools/infer_sequence.py --cfg asset/badminton_baseline.yaml --split test --max_rallies 2 --out outputs/infer_baseline
 
-Each rally is cut into windows of SEQ_LEN frames (step WINDOW_STRIDE, plus one window aligned to
-the end). A frame that falls into several windows keeps the prediction of the window in which it
-is closest to the centre. One file per rally and player:
+MODEL.TEMPORAL.ENABLE True: each rally is cut into windows of SEQ_LEN frames (step WINDOW_STRIDE,
+plus one window aligned to the end). A frame that falls into several windows keeps the prediction
+of the window in which it is closest to the centre.
+MODEL.TEMPORAL.ENABLE False: the original HeatFormer runs frame by frame (--batch frames at a time).
+One file per rally and player:
     <out>/<match>/<rally>_<player>.npz
         frame_indices (N,)   view_ids (V,)
         pose_rot6d (N,V,144)  pose_rotmat (N,V,24,3,3)  betas (N,V,10)  cam (N,V,3)
@@ -14,7 +16,8 @@ is closest to the centre. One file per rally and player:
         transl (N,V,3)       add it to joints / verts to place them in the camera frame
         gt_joints (N,V,17,3) target['c_3d']
         mpjpe_mm, pa_mpjpe_mm (N,V)   root-relative errors of the final iteration
-Paths come from the config or from environment variables (see the yaml).
+Paths come from the config or from environment variables (see the yaml). Frames whose rally is
+shorter than SEQ_LEN get no output in sequence mode; the baseline covers every frame.
 """
 import argparse
 import os
@@ -29,7 +32,8 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 from lib.core.config import update_cfg  # noqa: E402
-from lib.dataset.badminton_sequence import build_badminton_sequence_dataset  # noqa: E402
+from lib.dataset.badminton import build_badminton_dataset  # noqa: E402
+from lib.dataset.badminton_sequence import build_badminton_sequence_dataset, stack_time  # noqa: E402
 from lib.models.build import build_heatformer  # noqa: E402
 from lib.utils.eval_utils import batch_compute_similarity_transform_torch  # noqa: E402
 from lib.utils.temporal_utils import fold_time, unfold_time  # noqa: E402
@@ -37,6 +41,58 @@ from lib.utils.utils import move_dict_to_device  # noqa: E402
 
 SAVE_KEYS = {'pose': 'pose_rot6d', 'pose_mat': 'pose_rotmat', 'betas': 'betas', 'cam': 'cam',
              'regress_joints': 'joints', 'verts': 'verts', 'transl': 'transl'}
+
+
+def frame_outputs(preds, target, T, V):
+    """Saved fields of one forward: {name: array (T, V, ...)}. transl is computed here so the
+    original model (which does not return it) and HeatFormerTemporal give the same fields."""
+    out = {name: unfold_time(preds[k], T, n_view=V)[0].float().cpu().numpy()
+           for k, name in SAVE_KEYS.items() if k in preds}
+    gt = target['c_3d'].reshape(-1, 17, 3)
+    if 'transl' not in out:
+        out['transl'] = (gt[:, 0] - preds['regress_joints'][:, 0]).reshape(T, V, 3).cpu().numpy()
+    out['gt_joints'] = target['c_3d'].cpu().numpy()
+    pj = preds['regress_joints'] - preds['regress_joints'][:, :1]
+    gj = gt - gt[:, :1]
+    out['mpjpe_mm'] = ((pj - gj).norm(dim=-1).mean(-1) * 1000).reshape(T, V).cpu().numpy()
+    pa = batch_compute_similarity_transform_torch(pj, gj)
+    out['pa_mpjpe_mm'] = ((pa - gj).norm(dim=-1).mean(-1) * 1000).reshape(T, V).cpu().numpy()
+    return out
+
+
+def finalize(results, use_views):
+    final = {}
+    for key, res in results.items():
+        frames = sorted(res)
+        final[key] = {k: np.stack([res[f][k] for f in frames]) for k in res[frames[0]]}
+        final[key]['frame_indices'] = np.asarray(frames, np.int64)
+        final[key]['view_ids'] = np.asarray(use_views, np.int64)
+    return final
+
+
+@torch.no_grad()
+def infer_frames(model, dataset, device, batch=2, log=print):
+    """Original (per-frame) HeatFormer over a BadmintonDataset; returns {(match, rally, player): result dict}.
+    The fuser cannot take a single frame, so an odd tail is run as a batch of 3."""
+    model.eval()
+    starts = list(range(0, len(dataset), batch))
+    if len(dataset) - starts[-1] == 1 and len(starts) > 1:
+        starts.pop()
+    bounds = list(zip(starts, starts[1:] + [len(dataset)]))
+    results = {}
+    for bi, (a, b) in enumerate(bounds):
+        rows = dataset.samples[a:b]
+        target = stack_time([dataset.get(fi, k) for fi, k in rows])     # (n, V, ...)
+        move_dict_to_device(target, device)
+        n, V = target['inp'].shape[:2]
+        preds = model(target)[-1]
+        out = frame_outputs(preds, target, n, V)
+        for i, (fi, k) in enumerate(rows):
+            meta = dataset.files[fi]
+            key = (meta['match'], meta['rally'], int(meta['player']))
+            results.setdefault(key, {})[int(meta['frames'][k])] = {kk: v[i] for kk, v in out.items()}
+        log(f'  batch {bi + 1}/{len(bounds)}  {key[0]}/{key[1]}_{key[2]}  frame {int(meta["frames"][k])}')
+    return finalize(results, dataset.use_views)
 
 
 @torch.no_grad()
@@ -56,15 +112,7 @@ def infer_dataset(model, dataset, device, log=print):
         target, _ = fold_time(target)                                           # (T, V, ...)
         V = target['inp'].shape[1]
         preds = model(target, seq_len=T)[-1]
-
-        out = {name: unfold_time(preds[k], T, n_view=V)[0].float().cpu().numpy() for k, name in SAVE_KEYS.items()}
-        out['gt_joints'] = target['c_3d'].cpu().numpy()
-        pj = preds['regress_joints'] - preds['regress_joints'][:, :1]
-        gj = target['c_3d'].reshape(-1, 17, 3)
-        gj = gj - gj[:, :1]
-        out['mpjpe_mm'] = ((pj - gj).norm(dim=-1).mean(-1) * 1000).reshape(T, V).cpu().numpy()
-        pa = batch_compute_similarity_transform_torch(pj, gj)
-        out['pa_mpjpe_mm'] = ((pa - gj).norm(dim=-1).mean(-1) * 1000).reshape(T, V).cpu().numpy()
+        out = frame_outputs(preds, target, T, V)
 
         res = results.setdefault(key, {})
         for t, frame in enumerate(meta['frame_indices'].tolist()):
@@ -75,13 +123,7 @@ def infer_dataset(model, dataset, device, log=print):
         log(f'  window {wi + 1}/{len(dataset)}  {key[0]}/{key[1]}_{key[2]}  '
             f'frames {meta["frame_indices"][0].item()}-{meta["frame_indices"][-1].item()}')
 
-    final = {}
-    for key, res in results.items():
-        frames = sorted(res)
-        final[key] = {k: np.stack([res[f][k] for f in frames]) for k in res[frames[0]]}
-        final[key]['frame_indices'] = np.asarray(frames, np.int64)
-        final[key]['view_ids'] = np.asarray(dataset.frame_dataset.use_views, np.int64)
-    return final
+    return finalize(results, dataset.frame_dataset.use_views)
 
 
 def check_result(res):
@@ -116,11 +158,15 @@ def save_results(final, out_dir, log=print):
 
 
 def pick_rallies(cfg, split, max_rallies):
-    """First max_rallies 'match/rally' of the split that are long enough for one window."""
-    ds = build_badminton_sequence_dataset(cfg, split)
-    files = ds.frame_dataset.files
+    """First max_rallies 'match/rally' of the split (in sequence mode: those long enough for one window)."""
+    if cfg.MODEL.TEMPORAL.ENABLE:
+        ds = build_badminton_sequence_dataset(cfg, split)
+        files, order = ds.frame_dataset.files, [fi for fi, _ in ds.windows]
+    else:
+        ds = build_badminton_dataset(cfg, split)
+        files, order = ds.files, [fi for fi, _ in ds.samples]
     names = []
-    for fi, _ in ds.windows:
+    for fi in order:
         name = f'{files[fi]["match"]}/{files[fi]["rally"]}'
         if name not in names:
             names.append(name)
@@ -129,40 +175,55 @@ def pick_rallies(cfg, split, max_rallies):
     return names
 
 
+def load_weights(model, path):
+    """Load a (possibly partial) state dict, e.g. tools/train_badminton.py's last.pth, on top of the base checkpoint."""
+    state = torch.load(path, map_location='cpu')
+    state = state.get('model', state)
+    unexpected = model.load_state_dict(state, strict=False).unexpected_keys
+    assert not unexpected, f'unexpected keys in {path}: {unexpected[:10]}'
+    return len(state)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--cfg', default=os.path.join(REPO, 'asset', 'train_badminton_temporal.yaml'))
+    ap.add_argument('--cfg', default=os.path.join(REPO, 'asset', 'badminton_temporal.yaml'))
     ap.add_argument('--split', default='test', choices=['train', 'val', 'test'])
     ap.add_argument('--rallies', nargs='*', help="'match/rally' names; default: the first --max_rallies of the split")
     ap.add_argument('--max_rallies', type=int, default=2)
     ap.add_argument('--weights', help='state dict (or {"model": state dict}) loaded on top of the base '
                                       'checkpoint, e.g. trained temporal / decoder weights')
     ap.add_argument('--out', default=os.path.join(REPO, 'outputs', 'infer'))
-    ap.add_argument('opts', nargs='*', help='config overrides, e.g. MODEL.TEMPORAL.ALIGN pgt')
+    ap.add_argument('--batch', type=int, default=2, help='frames per forward for the per-frame baseline')
+    ap.add_argument('opts', nargs='*', help='config overrides, e.g. MODEL.TEMPORAL.SEQ_LEN 16')
     args = ap.parse_args()
 
     cfg = update_cfg(args.cfg)
     cfg.merge_from_list(args.opts)
-    assert cfg.MODEL.TEMPORAL.ENABLE, 'this script is for MODEL.TEMPORAL.ENABLE: True'
-
     model = build_heatformer(cfg)
     if args.weights:
-        state = torch.load(args.weights, map_location='cpu')
-        state = state.get('model', state)
-        unexpected = model.load_state_dict(state, strict=False).unexpected_keys
-        assert not unexpected, f'unexpected keys in {args.weights}: {unexpected[:10]}'
-        print(f'Loaded {len(state)} tensors from {args.weights}')
+        print(f'Loaded {load_weights(model, args.weights)} tensors from {args.weights}')
 
     rallies = args.rallies or pick_rallies(cfg, args.split, args.max_rallies)
     print(f'rallies: {rallies}')
-    dataset = build_badminton_sequence_dataset(cfg, args.split, rallies=rallies, cover_tail=True)
-    assert len(dataset) > 0, 'no window: rallies missing from this split or shorter than SEQ_LEN'
     if cfg.DEVICE == 'cuda':
         torch.cuda.reset_peak_memory_stats()
     t0 = time.time()
-    final = infer_dataset(model, dataset, cfg.DEVICE)
-    print(f'{(time.time() - t0) / len(dataset):.2f} s per window of {dataset.seq_len} frames'
-          + (f', peak GPU memory {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB' if cfg.DEVICE == 'cuda' else ''))
+    if cfg.MODEL.TEMPORAL.ENABLE:
+        dataset = build_badminton_sequence_dataset(cfg, args.split, rallies=rallies, cover_tail=True)
+        assert len(dataset) > 0, 'no window: rallies missing from this split or shorter than SEQ_LEN'
+        final = infer_dataset(model, dataset, cfg.DEVICE)
+        unit = f'window of {dataset.seq_len} frames'
+    else:
+        dataset = build_badminton_dataset(cfg, args.split, rallies=rallies)
+        assert len(dataset) > 1, 'need at least 2 frames'
+        final = infer_frames(model, dataset, cfg.DEVICE, batch=args.batch)
+        unit = f'batch of {args.batch} frames'
+    if cfg.DEVICE == 'cuda':
+        torch.cuda.synchronize()
+        mem = f', peak GPU memory {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB'
+    else:
+        mem = ''
+    print(f'{(time.time() - t0) / max(1, len(dataset)):.2f} s per {unit}{mem}')
     save_results(final, args.out)
 
 

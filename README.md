@@ -30,6 +30,7 @@ python infer_badminton.py --cfg configs/badminton_temporal.yaml --split test \
 | [docs/setup.md](docs/setup.md) | 從零開始：取得程式碼、環境、資料，確認能跑，常見錯誤 |
 | [docs/temporal.md](docs/temporal.md) | 使用說明：指令、資料格式、模型介面、推論輸出欄位 |
 | [docs/settings.md](docs/settings.md) | 設定檔：和官方的差別、每個參數怎麼調、怎麼做 ablation |
+| [docs/model_changes.md](docs/model_changes.md) | 模型改動：和官方 HeatFormer 的逐項程式差異 |
 | [docs/temporal_notes.md](docs/temporal_notes.md) | 設計決定、測試結果、記憶體與速度、已知問題 |
 
 ## 目錄

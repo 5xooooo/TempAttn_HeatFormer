@@ -65,7 +65,7 @@ source env.sh
 
 ## 3. 確認能跑
 
-三個檢查由快到慢，都會在幾分鐘內結束。
+三個檢查合計大約 5 分鐘：單元測試約 2 分鐘，推論約 1 分鐘，訓練約 1.5 分鐘。
 
 ```bash
 # (1) 單元測試：真實資料 + 官方權重，全部要 OK
@@ -78,6 +78,14 @@ python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test --m
 python train_badminton.py --cfg configs/badminton_temporal.yaml --name check_train \
     --max_steps 4 --val_every 4 --val_max 4 --log_every 1
 ```
+
+各自成功的樣子：
+
+- 單元測試最後一行是 `OK`，共 21 個。
+- 推論最後印出 `saved outputs/check_infer/250111_1/1_01_00_0.npz: 85 frames x 5 views, MPJPE 97.4 mm, PA-MPJPE 38.9 mm`。用官方權重時數字應該一樣。
+- 訓練最後印出 `done. best PA-MPJPE ...`，`outputs/runs/check_train/` 裡有 `best.pth`、`last.pth`、`log.csv`、`config.yaml`。
+
+過程中的 `WARNING: You are using a SMPL model, with only 10 shape coefficients.` 是正常的，可以忽略。檢查完可以刪掉 `outputs/check_infer` 和 `outputs/runs/check_train`。
 
 三個都過，環境就沒問題了。接下來怎麼訓練、推論、調參數，看 [temporal.md](temporal.md) §0 和 [settings.md](settings.md)。
 

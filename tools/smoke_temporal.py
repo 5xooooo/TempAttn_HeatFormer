@@ -6,8 +6,8 @@ Smoke run: a few training iterations through lib/core/trainer.py, then sequence 
 Checks that the loss stays finite and that the temporal weights move, measures time per
 iteration and peak GPU memory, and writes everything to <out>/T<seq_len>/:
     train.json            losses, timing, memory, how much each temporal tensor changed
-    trained_params.pth    the tensors that changed during the run (for tools/infer_sequence.py --weights)
-    infer/<match>/<rally>_<player>.npz   predictions (format: tools/infer_sequence.py)
+    trained_params.pth    the tensors that changed during the run (for infer_badminton.py --weights)
+    infer/<match>/<rally>_<player>.npz   predictions (format: infer_badminton.py)
 """
 import argparse
 import json
@@ -17,14 +17,13 @@ import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
-sys.path.insert(0, os.path.join(REPO, 'tools'))
 os.environ.setdefault('HEATFORMER_ROOT_DIR', REPO)
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from torch.utils.data import DataLoader, Subset  # noqa: E402
 
-from infer_sequence import infer_dataset, pick_rallies, save_results  # noqa: E402
+from infer_badminton import infer_dataset, pick_rallies, save_results  # noqa: E402
 from lib.core.config import update_cfg  # noqa: E402
 from lib.core.trainer import Trainer  # noqa: E402
 from lib.dataset.badminton_sequence import build_badminton_sequence_dataset  # noqa: E402
@@ -36,7 +35,7 @@ MAX_ITERS, MAX_RALLIES = 50, 2
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--cfg', default=os.path.join(REPO, 'asset', 'badminton_temporal.yaml'))
+    ap.add_argument('--cfg', default=os.path.join(REPO, 'configs', 'badminton_temporal.yaml'))
     ap.add_argument('--seq_len', type=int, default=8)
     ap.add_argument('--iters', type=int, default=MAX_ITERS)
     ap.add_argument('--infer_rallies', type=int, default=MAX_RALLIES, help='0 = skip inference')

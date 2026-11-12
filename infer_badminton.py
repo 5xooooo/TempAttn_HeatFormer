@@ -1,8 +1,8 @@
 """
 Inference over whole rallies, saving per-frame predictions in one format for both models.
 
-    python tools/infer_sequence.py --cfg asset/badminton_temporal.yaml --split test --max_rallies 2 --out outputs/infer
-    python tools/infer_sequence.py --cfg asset/badminton_baseline.yaml --split test --max_rallies 2 --out outputs/infer_baseline
+    python infer_badminton.py --cfg configs/badminton_temporal.yaml --split test --max_rallies 2 --out outputs/infer
+    python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test --max_rallies 2 --out outputs/infer_baseline
 
 MODEL.TEMPORAL.ENABLE True: each rally is cut into windows of SEQ_LEN frames (step WINDOW_STRIDE,
 plus one window aligned to the end). A frame that falls into several windows keeps the prediction
@@ -24,7 +24,7 @@ import os
 import sys
 import time
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, REPO)
 os.environ.setdefault('HEATFORMER_ROOT_DIR', REPO)
 
@@ -176,7 +176,7 @@ def pick_rallies(cfg, split, max_rallies):
 
 
 def load_weights(model, path):
-    """Load a (possibly partial) state dict, e.g. tools/train_badminton.py's last.pth, on top of the base checkpoint."""
+    """Load a (possibly partial) state dict, e.g. train_badminton.py's last.pth, on top of the base checkpoint."""
     state = torch.load(path, map_location='cpu')
     state = state.get('model', state)
     unexpected = model.load_state_dict(state, strict=False).unexpected_keys
@@ -186,7 +186,7 @@ def load_weights(model, path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--cfg', default=os.path.join(REPO, 'asset', 'badminton_temporal.yaml'))
+    ap.add_argument('--cfg', default=os.path.join(REPO, 'configs', 'badminton_temporal.yaml'))
     ap.add_argument('--split', default='test', choices=['train', 'val', 'test'])
     ap.add_argument('--rallies', nargs='*', help="'match/rally' names; default: the first --max_rallies of the split")
     ap.add_argument('--max_rallies', type=int, default=2)

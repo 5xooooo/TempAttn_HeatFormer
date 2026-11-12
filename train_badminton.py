@@ -2,8 +2,8 @@
 Train on the badminton data, with or without temporal attention, from the official checkpoint.
 
     export HEATFORMER_ROOT_DIR=$PWD HEATFORMER_BASE_DATA_DIR=... BADMINTON_CROPS_ROOT=... HEATFORMER_CKPT=...
-    CUDA_VISIBLE_DEVICES=0 python tools/train_badminton.py --cfg asset/badminton_temporal.yaml --name temporal_v1
-    CUDA_VISIBLE_DEVICES=0 python tools/train_badminton.py --cfg asset/badminton_baseline.yaml --name baseline_v1
+    CUDA_VISIBLE_DEVICES=0 python train_badminton.py --cfg configs/badminton_temporal.yaml --name temporal_v1
+    CUDA_VISIBLE_DEVICES=0 python train_badminton.py --cfg configs/badminton_baseline.yaml --name baseline_v1
 
 Config overrides go last, e.g. `... --name t10 MODEL.TEMPORAL.SEQ_LEN 10`.
 
@@ -17,7 +17,7 @@ What it does
   the adversarial term is left out (LOSS.ADVERSARIAL is 0 in the badminton configs).
 - Counts steps, not epochs. Validates every --val_every steps on at most --val_max samples of the
   val split, writes outputs/runs/<name>/{log.csv, last.pth, best.pth}. Checkpoints hold only the
-  trained tensors under 'model' (load them with tools/infer_sequence.py --weights).
+  trained tensors under 'model' (load them with infer_badminton.py --weights).
 """
 import argparse
 import csv
@@ -26,7 +26,7 @@ import os
 import sys
 import time
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, REPO)
 os.environ.setdefault('HEATFORMER_ROOT_DIR', REPO)
 

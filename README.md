@@ -1,166 +1,61 @@
 # TempAttn_HeatFormer
 
-Course project: temporal attention on top of [HeatFormer](https://github.com/kyotovision-public/HeatFormer) (CVPR 2025, MIT License), applied to multi-view badminton footage. The original code is unchanged unless `MODEL.TEMPORAL.ENABLE` is set.
+在 [HeatFormer](https://github.com/kyotovision-public/HeatFormer)（CVPR 2025）上加入 temporal attention，用於羽球的多視角人體網格重建。
 
-- How to run (three commands), config, data format, inference output: [docs/temporal.md](docs/temporal.md)
-- Where the attention sits, design decisions, test results, memory / speed, known issues: [docs/temporal_notes.md](docs/temporal_notes.md)
-- Configs explained, what differs from the official yaml, how to change parameters and run an ablation: [docs/settings.md](docs/settings.md)
-- Configs: `configs/badminton_baseline.yaml` (original model) and `configs/badminton_temporal.yaml` (with temporal attention)
-- Entry points (repo root, next to the official `train.py` / `eval.py`): `train_badminton.py`, `infer_badminton.py`; tests in `tests/`, dev checks in `tools/`
+HeatFormer 一次只看一幀。我們在它的 neural optimizer 裡加了一層跨時間的 attention，讓每一幀能參考同一段影片前後幀的特徵。這個模組初始為恆等映射，所以沒訓練之前，輸出和原版完全一樣。設定關閉時，程式走的就是原版 HeatFormer。
 
-The original README follows.
+## 快速開始
 
----
+在實驗室共用主機上，第一次使用請照 [docs/setup.md](docs/setup.md) 設定，大約 20 分鐘。之後每次登入：
 
-# HeatFormer: A Neural Optimizer for Multiview Human Mesh Recovery
-This is the offical [Pytorch](https://pytorch.org/) implementation of the paper : 
-[[arXiv](https://arxiv.org/abs/2412.04456)] [[project page](https://vision.ist.i.kyoto-u.ac.jp/research/heatformer/)]
-
-![teaser](asset/images/teaser.png)
-![teaser](asset/images/model.png)
-
-## Requirements
-
-We tested our code with Python 3.8 on Ubuntu 20.04 LTS using the following packages.
-
-Please refer to [environment/pip_freeze.txt](environment/pip_freeze.txt) for the specific versions we used.
-
-You can also use `singularity` to replicate our environment:
 ```bash
-singularity build environment/HeatFormer.sif environment/HeatFormer.def
-singularity run --nv environment/HeatFormer.sif
+cd /train-data-5-hdd/$USER/TempAttn_HeatFormer
+source env.sh        # 設定路徑、Python 環境，並挑一張空閒的 GPU
+
+# 原版 HeatFormer + 官方權重，直接對 test 推論
+python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test --out outputs/infer/official
+
+# 訓練 temporal attention（從官方權重開始）
+python train_badminton.py --cfg configs/badminton_temporal.yaml --name temporal_v1
+
+# 用訓練好的權重推論
+python infer_badminton.py --cfg configs/badminton_temporal.yaml --split test \
+    --weights outputs/runs/temporal_v1/best.pth --out outputs/infer/temporal_v1
 ```
 
-# Data preparation
-**SMPL**: You download SMPL layers from [here](https://smpl.is.tue.mpg.de/)(male&female) and [here](https://smplify.is.tue.mpg.de/)(neutral). You can download additional data for SMPL from [here](https://drive.google.com/file/d/1gE3ceqV-606O3WeaoMPztNWc8Vu5n2Zx/view?usp=drive_link) and place the data in a directory as follows.
-```
-${HeatFormer root}
-|-- data
-    |-- base_data
-        |-- SMPL_MALE.pkl
-        |-- SMPL_FEMALE.pkl
-        |-- SMPL_NEUTRAL.pkl
-        |-- J_regressor_body25.npy
-        |-- J_regressor_extra.npy
-        |-- J_regressor_h36m.npy
-        |-- J_regressor_h36m_correct.npy
-        |-- smpl_mean_params.npz
-```
+## 文件
 
-Datasets
-1. [Human3.6M](http://vision.imar.ro/human3.6m/description.php)
-2. [MPI-INF-3DHP](http://gvv.mpi-inf.mpg.de/3dhp-dataset/)
-3. [BEHAVE](https://virtualhumans.mpi-inf.mpg.de/behave/)
+| 文件 | 內容 |
+|---|---|
+| [docs/setup.md](docs/setup.md) | 從零開始：取得程式碼、環境、資料，確認能跑，常見錯誤 |
+| [docs/temporal.md](docs/temporal.md) | 使用說明：指令、資料格式、模型介面、推論輸出欄位 |
+| [docs/settings.md](docs/settings.md) | 設定檔：和官方的差別、每個參數怎麼調、怎麼做 ablation |
+| [docs/temporal_notes.md](docs/temporal_notes.md) | 設計決定、測試結果、記憶體與速度、已知問題 |
 
-Except for images, we provide preprocessed_data for all datasets.
-You can download these from [Google Drive](https://drive.google.com/file/d/1pg_vkcq-OkDxFu05EvhB_PNX0xVSMMxJ/view?usp=drive_link) and place them following each dataset instruction:
-
-1. **Human3.6M**: You can register and download from [link](http://vision.imar.ro/human3.6m/description.php). The Human3.6M dataset can be preprocessed with [H36M-Toolbox](https://github.com/CHUNYUWANG/H36M-Toolbox). After preprocessing the data or by downloading our preprocessed data, you can place it in the following data directory.
+## 目錄
 
 ```
-${HeatFormer root}
-|-- data
-    |-- preprocessed_data
-        |--h36m_train_25fps_new_db.pt
-        |--h36m_test_25fps_new_db.pt
-        |--h36m_train_25fps_ex_db.pt
-        |--h36m_test_25fps_ex_db.pt
-        |extra_data
-            |-- Human36M_subject*_camera.json
-            |-- Human36M_subject*_joint_3d.json
-            |-- Human36M_subject*_SMPL_NeuralAnnot.json
-    |-- dataset
-        |-- images
-            |-- s_01_act_02_subact_01_ca_01
-            ..
+configs/
+  badminton_baseline.yaml     原版 HeatFormer（對照組）
+  badminton_temporal.yaml     加 temporal attention
+train_badminton.py            訓練入口
+infer_badminton.py            推論入口，兩種模型輸出同一格式
+env.sh                        共用主機的環境設定
+lib/models/temporal.py              temporal attention 模組
+lib/models/HeatFormer_temporal.py   加了 temporal attention 的 HeatFormer
+lib/dataset/badminton*.py           羽球資料（逐幀、序列）
+tests/                        單元測試：python -m unittest discover -s tests
+tools/                        開發用的檢查腳本
+outputs/                      所有輸出（不進 git）
 ```
 
-2. **MPI-INF-3DHP**: You can visit the [website](http://gvv.mpi-inf.mpg.de/3dhp-dataset/) of the dataset, download the zip file and, run the scripts. After running the scripts, you can place the data as follows.
+原版 HeatFormer 的檔案大多沒有修改，包括 `train.py`、`eval.py`、`eval_BEHAVE.py`、`asset/`、`environment/` 原有的檔案和原版模型程式。只有三個檔案加了預設關閉的分支：`lib/core/config.py` 加了新的設定項，`lib/core/trainer.py` 和 `lib/dataset/data_loaders.py` 只在開啟 temporal 或選用羽球資料時才走新的路徑。原版在 Human3.6M / MPI-INF-3DHP 上的用法請看[原版 README](https://github.com/kyotovision-public/HeatFormer#readme)。
 
-```
-${HeatFormer root}
-|-- data
-    |-- preprocessed_data
-        |-- mpii3d_train_scale12_new_db.pt
-        |-- mpii3d_val_scale12_new_db.pt
-        |-- mis_fit_mpii3d_train_sampling_5.pt
-        |-- mis_fit_mpii3d_train_sampling_10.pt
-        |-- j3d_mpi_db.pt
-    |-- dataset
-        |-- images_mpii3d
-            |-- S*
-                |Seq*
-                    |-- video_*
-|-- mpi_inf_3dhp
-    |-- S*
-        |--Seq*
-            |-- camera.calibration
-```
+## 致謝與授權
 
-3. **BEHAVE**: We use the BEHAVE dataset for evaluation. You can visit [BEHAVE](https://virtualhumans.mpi-inf.mpg.de/behave/) and download the data and put them in a directory structure as follows.
-```
-${HeatFormer root}
-|-- data
-    |-- preprocessed_data
-        |-- BEHAVE_train_db.pt
-        |-- BEHAVE_valid_db.pt
-|-- BEHAVE
-    |-- sequences
-    |-- calibs
-```
+本專案基於 Yuto Matsubara 與 Ko Nishino 的 HeatFormer，原始程式以 MIT License 釋出，見 [LICENSE](LICENSE)。使用本專案請引用原論文：
 
-# Training
-Following **Data preparation**, you can download the datasets and load the pretrain model including ViT from [Google Drive](https://drive.google.com/file/d/1MTRmrv6rIdeCQktHAZAFlSBE3WT6aRF4/view?usp=drive_link), then start training by
-```
-Iteration : 3
-python train.py --cfg asset/train_iter3.yaml --gpu 0
-
-Iteration : 4
-python train.py --cfg asset/train_iter4.yaml --gpu 0
-```
-
-# Evaluation
-Download the dataset (Human3.6M, MPI-INF-3DHP, BEHAVE) and load the pretrain models. Then run the following code for each dataset:
-
-**Human3.6M**
-```
-Iteration : 3
-python eval.py --cfg asset/eval_iter3.yaml --pretrain lib/models/pretrain/model_best_iter3.pth.tar --align_type pgt --dataset H36M --gpu 0
-
-Iteration : 4
-python eval.py --cfg asset/eval_iter4.yaml --pretrain lib/models/pretrain/model_best_iter4.pth.tar --align_type pgt --dataset H36M --gpu 0
-```
-
-**MPI-INF-3DHP**
-```
-Iteration : 3
-python eval.py --cfg asset/eval_iter3.yaml --pretrain lib/models/pretrain/model_best_iter3.pth.tar --align_type pgt --dataset MPII3D --gpu 0
-
-Iteration : 4
-python eval.py --cfg asset/eval_iter4.yaml --pretrain lib/models/pretrain/model_best_iter4.pth.tar --align_type pgt --dataset MPII3D --gpu 0
-```
-
-**BEHAVE**
-```
-Iteration : 3
-python eval_BEHAVE.py --cfg asset/eval_iter3.yaml --pretrain lib/models/pretrain/model_best_iter3.pth.tar --align_type pgt --score 0.3 --gpu 0
-
-Iteration : 4
-python eval_BEHAVE.py --cfg asset/eval_iter4.yaml --pretrain lib/models/pretrain/model_best_iter4.pth.tar --align_type pgt --score 0.3 --gpu 0
-```
-
-## Acknowledgements
-We thank the authors for releasing code of the following excellent work without which our work would have not been possible.
-- [U-HMR](https://github.com/XiaobenLi00/U-HMR)
-- [4D-Humans](https://github.com/shubham-goel/4D-Humans)
-- [HMR](https://github.com/akanazawa/hmr)
-- [AdaFuse](https://github.com/zhezh/adafuse-3d-human-pose)
-
-
-## Citing
-Please cite the following paper, if you use any part of our code and data.
-
-```
+```bibtex
 @InProceedings{Ymatsubara_2025_CVPR,
     author    = {Matsubara, Yuto and Nishino, Ko},
     title     = {HeatFormer: A Neural Optimizer for Multiview Human Mesh Recovery},
@@ -169,3 +64,5 @@ Please cite the following paper, if you use any part of our code and data.
     year      = {2025},
 }
 ```
+
+SMPL 模型受其[授權條款](https://smpl.is.tue.mpg.de/)約束，不包含在本 repo 中。

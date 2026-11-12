@@ -32,6 +32,7 @@ class HeatFormerTemporal(HeatFormerEncoderDecoder):
 
         context_dim = self.decpose_smpl.in_features
         tcfg = cfg.MODEL.TEMPORAL
+        # Our temporal attention definition
         self.temporal = TemporalAttention(
             dim=context_dim,
             hidden_dim=tcfg.DIM,

@@ -26,7 +26,7 @@ asset/, train.py, eval.py     官方原樣，沒有動
 優先順序：**命令列覆寫 > yaml > `lib/core/config.py` 的預設值**。
 
 ```bash
-python train_badminton.py --cfg configs/badminton_temporal.yaml --name t10_lr2e-5 \
+python train_badminton.py --cfg configs/badminton_temporal.yaml --name t10_lr2e-5 --gpu 0 \
     MODEL.TEMPORAL.SEQ_LEN 10 TRAIN.LR 2e-5          # 覆寫放在最後，key 用點分隔
 ```
 
@@ -84,20 +84,20 @@ python train_badminton.py --cfg configs/badminton_temporal.yaml --name t10_lr2e-
 
 ```bash
 # 1. 對照組（不訓練）：官方權重直接推論
-python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test --out outputs/infer/official
+python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test --out outputs/infer/official --gpu 0
 
 # 2. 對照組（有訓練）：原版在羽球資料上 fine-tune，和 temporal 用同樣步數
-python train_badminton.py --cfg configs/badminton_baseline.yaml --name baseline_v1 --max_steps 20000
+python train_badminton.py --cfg configs/badminton_baseline.yaml --name baseline_v1 --max_steps 20000 --gpu 0
 python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test \
-    --weights outputs/runs/baseline_v1/best.pth --out outputs/infer/baseline_v1
+    --weights outputs/runs/baseline_v1/best.pth --out outputs/infer/baseline_v1 --gpu 0
 
 # 3. temporal
-python train_badminton.py --cfg configs/badminton_temporal.yaml --name temporal_v1 --max_steps 20000
+python train_badminton.py --cfg configs/badminton_temporal.yaml --name temporal_v1 --max_steps 20000 --gpu 0
 python infer_badminton.py --cfg configs/badminton_temporal.yaml --split test \
-    --weights outputs/runs/temporal_v1/best.pth --out outputs/infer/temporal_v1 MODEL.TEMPORAL.SEQ_LEN 16
+    --weights outputs/runs/temporal_v1/best.pth --out outputs/infer/temporal_v1 --gpu 0 MODEL.TEMPORAL.SEQ_LEN 16
 ```
 
-三個輸出目錄的檔案格式相同（temporal.md §6），評估程式讀同一套。正式跑之前先 `--max_steps 200 --val_every 100` 看 loss 與速度。每次只用一張 GPU（`CUDA_VISIBLE_DEVICES`）。
+三個輸出目錄的檔案格式相同（temporal.md §6），評估程式讀同一套。正式跑之前先 `--max_steps 200 --val_every 100` 看 loss 與速度。每個指令都用 `--gpu N` 指定一張空閒的 GPU，N 是 `nvidia-smi` 顯示的編號。
 
 注意 2 與 3 的差異不只是 attention：batch 的組成不同（隨機 2 幀 vs 一段連續 8 幀）。要把這個差異也排除，需要再加一個「序列 pipeline 但 attention 關閉」的開關（`TemporalAttention` 已有 `enable` 參數，只差 config 接線），目前還沒做。
 
@@ -105,7 +105,7 @@ python infer_badminton.py --cfg configs/badminton_temporal.yaml --split test \
 
 | 項目 | 狀態 |
 |---|---|
-| 單元測試（21 個：Dataset 形狀、視窗不跨 rally、恆等、權重載入、SMPL > 64、原版與 temporal 經 Trainer 訓練） | 真實資料 + 官方權重通過；假資料 + 隨機權重通過 |
+| 單元測試（25 個：Dataset 形狀、視窗不跨 rally、恆等、權重載入、SMPL > 64、原版與 temporal 經 Trainer 訓練、GPU 指定） | 真實資料 + 官方權重通過；假資料 + 隨機權重通過 |
 | `train_badminton.py` 兩份 yaml | 各 4 步 + 驗證 + 存檔 + `--weights` 載回正常；`tools/smoke_temporal.py` T=8 跑過 50 步 |
 | `infer_badminton.py` 兩種模式 | 官方權重下 baseline（逐幀）與 temporal（恆等）結果一致，差異 < 2e-5 |
 | 官方 `train.py` / `eval.py` | **沒有跑過**。它們需要 H36M / MPI-INF-3DHP 資料和拆開的預訓練檔（`adafuse`、`heatmapper`、`HeatEncoder`、`img_vit`、`gcestimator.pth.tar`），這台機器都沒有，只有 `model_best_iter3.pth.tar`。這兩支檔案與它們用到的 `lib/` 程式沒有被修改（`git diff` 為空），`import` 與編譯正常；原版模型 class 經官方 `Trainer` 跑 train / validate / evaluate 的路徑在單元測試裡有驗證 |

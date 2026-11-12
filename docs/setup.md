@@ -43,23 +43,23 @@ cd /train-data-5-hdd/$USER/TempAttn_HeatFormer
 source env.sh
 ```
 
-`env.sh` 會做四件事：
+`env.sh` 會做三件事：
 
 - 設定路徑用的環境變數，指向上表的共用檔案。
 - 把共用 venv 的 `python` 放到最前面，之後直接打 `python` 就好。
 - 設定 `GLIBC_TUNABLES`。主機的 glibc 升級過，沒有這個 torch 會載入失敗。
-- 挑一張沒人在用的 GPU，設成 `CUDA_VISIBLE_DEVICES`。
+
+`env.sh` 不會幫你選 GPU。每次執行時用 `--gpu` 指定一張，見 §3。
 
 成功時的輸出長這樣：
 
 ```
 [env.sh] repo   /train-data-5-hdd/<你的帳號>/TempAttn_HeatFormer
 [env.sh] python /train-data-5-hdd/chenglin/heatformer_ws/venv/bin/python
-[env.sh] GPU    0
 [env.sh] data, checkpoint and SMPL files found
 ```
 
-如果出現 `missing:`，代表那個檔案找不到，先檢查路徑。出現 `no free GPU right now`，代表四張卡都有人在用，等一下再試，或自己 `export CUDA_VISIBLE_DEVICES=<編號>`。
+如果出現 `missing:`，代表那個檔案找不到，先檢查路徑。
 
 想改用別的資料或權重，在 `source env.sh` **之前** export 對應的變數即可，例如 `export HEATFORMER_CKPT=/my/ckpt.pth.tar`。
 
@@ -67,21 +67,23 @@ source env.sh
 
 三個檢查合計大約 5 分鐘：單元測試約 2 分鐘，推論約 1 分鐘，訓練約 1.5 分鐘。
 
+每個指令都要指定一張 GPU。先執行 `nvidia-smi`，找一張記憶體用量接近 0 的卡，下面以 0 號為例。訓練和推論用 `--gpu` 指定。單元測試沒有命令列參數，改用 `CUDA_VISIBLE_DEVICES` 指定。
+
 ```bash
 # (1) 單元測試：真實資料 + 官方權重，全部要 OK
-python -m unittest discover -s tests
+CUDA_VISIBLE_DEVICES=0 python -m unittest discover -s tests
 
 # (2) 推論 1 條 test rally（官方權重、原版模型）
-python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test --max_rallies 1 --out outputs/check_infer
+python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test --max_rallies 1 --out outputs/check_infer --gpu 0
 
 # (3) temporal 模型訓練 4 步，並做一次小驗證
 python train_badminton.py --cfg configs/badminton_temporal.yaml --name check_train \
-    --max_steps 4 --val_every 4 --val_max 4 --log_every 1
+    --max_steps 4 --val_every 4 --val_max 4 --log_every 1 --gpu 0
 ```
 
 各自成功的樣子：
 
-- 單元測試最後一行是 `OK`，共 21 個。
+- 單元測試最後一行是 `OK`，共 25 個。
 - 推論最後印出 `saved outputs/check_infer/250111_1/1_01_00_0.npz: 85 frames x 5 views, MPJPE 97.4 mm, PA-MPJPE 38.9 mm`。用官方權重時數字應該一樣。
 - 訓練最後印出 `done. best PA-MPJPE ...`，`outputs/runs/check_train/` 裡有 `best.pth`、`last.pth`、`log.csv`、`config.yaml`。
 
@@ -91,7 +93,7 @@ python train_badminton.py --cfg configs/badminton_temporal.yaml --name check_tra
 
 ## 4. 共用主機上的規則
 
-- **一個實驗只用一張 GPU。** `env.sh` 會自動挑。開跑前用 `nvidia-smi` 再看一次，別人的程序不要動。
+- **一個實驗只用一張 GPU，而且要自己指定。** 開跑前用 `nvidia-smi` 找空閒的卡，再用 `--gpu N` 指定。沒指定時程式會直接報錯，不會自己挑卡。別人的程序不要動。
 - **輸出都寫在自己 repo 的 `outputs/` 底下。** 這個資料夾已經被 `.gitignore` 排除。
 - **不要 commit 權重、資料、影片、圖片或 `outputs/`。** `.gitignore` 已經擋掉大部分，`git add` 前還是看一下 `git status`。
 - **在自己的分支上工作。** 用 `git checkout -b feat/<內容>` 開分支，push 後開 PR，不要直接 push 到 `main`，也不要 force push。
@@ -102,6 +104,8 @@ python train_badminton.py --cfg configs/badminton_temporal.yaml --name check_tra
 
 | 錯誤訊息 | 原因與處理 |
 |---|---|
+| `No GPU selected` | 沒有指定 GPU。加上 `--gpu N`，或先設定 `CUDA_VISIBLE_DEVICES=N` |
+| `Choose a GPU for the tests` | 跑單元測試前沒有指定 GPU。在指令前面加 `CUDA_VISIBLE_DEVICES=N` |
 | `cannot enable executable stack` | 沒有 `source env.sh`，少了 `GLIBC_TUNABLES` |
 | `ModuleNotFoundError: No module named 'torch'` | 用到系統的 python。先 `source env.sh`，再用 `which python` 確認 |
 | `CUDA out of memory` | 那張卡有人在用，或 `SEQ_LEN` 超過 10（單張 3090 的訓練上限）。換一張卡，或把 `SEQ_LEN` 調小 |

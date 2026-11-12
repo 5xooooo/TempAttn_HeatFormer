@@ -1,7 +1,7 @@
 """
 Smoke run: a few training iterations through lib/core/trainer.py, then sequence inference.
 
-    CUDA_VISIBLE_DEVICES=<one gpu> python tools/smoke_temporal.py --seq_len 8 --iters 50
+    python tools/smoke_temporal.py --seq_len 8 --iters 50 --gpu <one free gpu>
 
 Checks that the loss stays finite and that the temporal weights move, measures time per
 iteration and peak GPU memory, and writes everything to <out>/T<seq_len>/:
@@ -25,6 +25,7 @@ from torch.utils.data import DataLoader, Subset  # noqa: E402
 
 from infer_badminton import infer_dataset, pick_rallies, save_results  # noqa: E402
 from lib.core.config import update_cfg  # noqa: E402
+from lib.utils.gpu import select_gpu  # noqa: E402
 from lib.core.trainer import Trainer  # noqa: E402
 from lib.dataset.badminton_sequence import build_badminton_sequence_dataset  # noqa: E402
 from lib.models.build import build_heatformer  # noqa: E402
@@ -37,6 +38,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--cfg', default=os.path.join(REPO, 'configs', 'badminton_temporal.yaml'))
     ap.add_argument('--seq_len', type=int, default=8)
+    ap.add_argument('--gpu', type=int, help='GPU number as shown by nvidia-smi; required unless CUDA_VISIBLE_DEVICES is set')
     ap.add_argument('--iters', type=int, default=MAX_ITERS)
     ap.add_argument('--infer_rallies', type=int, default=MAX_RALLIES, help='0 = skip inference')
     ap.add_argument('--infer_split', default='test')
@@ -47,6 +49,8 @@ def main():
 
     cfg = update_cfg(args.cfg)
     cfg.merge_from_list(['MODEL.TEMPORAL.SEQ_LEN', args.seq_len, 'TRAIN.BATCH_SIZE', 1, 'LOGDIR', ''] + args.opts)
+    if cfg.DEVICE == 'cuda':
+        print(f'GPU {select_gpu(args.gpu)}', flush=True)
     out_dir = os.path.join(args.out, f'T{args.seq_len}')
     os.makedirs(out_dir, exist_ok=True)
     torch.manual_seed(cfg.SEED_VALUE)

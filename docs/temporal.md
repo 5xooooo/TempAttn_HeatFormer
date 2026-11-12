@@ -10,18 +10,18 @@
 
 ```bash
 # (a) 原版 HeatFormer、官方權重、不訓練：直接對 test 推論（對照組）
-python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test --out outputs/infer_baseline
+python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test --out outputs/infer_baseline --gpu 0
 
 # (b) 訓練 temporal attention（從官方權重出發；checkpoint 寫到 outputs/runs/<name>/）
-python train_badminton.py --cfg configs/badminton_temporal.yaml --name temporal_v1
+python train_badminton.py --cfg configs/badminton_temporal.yaml --name temporal_v1 --gpu 0
 
 # (c) 用訓練好的權重對 test 推論（T 可以和訓練時不同）
 python infer_badminton.py --cfg configs/badminton_temporal.yaml --split test \
-    --weights outputs/runs/temporal_v1/best.pth --out outputs/infer_temporal_v1 MODEL.TEMPORAL.SEQ_LEN 16
+    --weights outputs/runs/temporal_v1/best.pth --out outputs/infer_temporal_v1 --gpu 0 MODEL.TEMPORAL.SEQ_LEN 16
 ```
 
 要有「同樣在羽球資料上 fine-tune 過的原版」當公平對照，把 (b) 的 config 換成 `configs/badminton_baseline.yaml`。
-推論一律加 `--max_rallies N` 或 `--rallies <match>/<rally> ...` 可以只跑一部分。三個指令都只用一張 GPU（`CUDA_VISIBLE_DEVICES`）。
+推論一律加 `--max_rallies N` 或 `--rallies <match>/<rally> ...` 可以只跑一部分。三個指令都要用 `--gpu N` 指定一張 GPU，N 是 `nvidia-smi` 顯示的編號。沒指定、也沒設 `CUDA_VISIBLE_DEVICES` 時，程式會直接報錯。
 
 ## 1. 環境與路徑
 
@@ -39,7 +39,6 @@ export HEATFORMER_ROOT_DIR=$PWD
 export HEATFORMER_BASE_DATA_DIR=/path/to/base_data
 export BADMINTON_CROPS_ROOT=/path/to/crops
 export HEATFORMER_CKPT=/path/to/model_best_iter3.pth.tar
-export CUDA_VISIBLE_DEVICES=0
 ```
 
 沒有羽球資料時，把 `DATASET.BADMINTON_FAKE` 設成 `True` 就會用隨機 tensor（shape 相同），可以跑通所有程式。
@@ -217,14 +216,14 @@ python train_badminton.py --cfg configs/badminton_temporal.yaml --name temporal_
 ## 8. 測試與 smoke run
 
 ```bash
-python -m unittest discover -s tests -v
+CUDA_VISIBLE_DEVICES=0 python -m unittest discover -s tests -v
 ```
 
 - 沒設 `BADMINTON_CROPS_ROOT` 會用假資料；沒設 `HEATFORMER_CKPT` 會用隨機權重（讀 checkpoint 檔的那個測試會略過）。`HEATFORMER_BASE_DATA_DIR`（SMPL 檔）一定要有。
-- 模型測試需要一張 GPU（在 24 GB 的 3090 上跑完約 2 分鐘）。
+- 模型測試需要一張 GPU（在 24 GB 的 3090 上跑完約 2 分鐘），用 `CUDA_VISIBLE_DEVICES` 指定。沒設的話測試會直接停止。
 
 ```bash
-python tools/smoke_temporal.py --seq_len 8 --iters 50     # 訓練最多 50 iter + 推論最多 2 個 rally
+python tools/smoke_temporal.py --seq_len 8 --iters 50 --gpu 0     # 訓練最多 50 iter + 推論最多 2 個 rally
 ```
 
 結果寫到 `outputs/smoke/T8/`：`train.json`（loss、每 iter 秒數、記憶體峰值、temporal 參數變化量）、`trained_params.pth`、`infer/`。

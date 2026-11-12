@@ -10,18 +10,20 @@ On the lab's shared server, follow [docs/setup.md](docs/setup.md) the first time
 
 ```bash
 cd /train-data-5-hdd/$USER/TempAttn_HeatFormer
-source env.sh        # sets paths and the Python environment, and picks a free GPU
+source env.sh        # sets paths and the Python environment
 
 # Original HeatFormer with the official weights, inference on the test split
-python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test --out outputs/infer/official
+python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test --out outputs/infer/official --gpu 0
 
 # Train temporal attention, starting from the official weights
-python train_badminton.py --cfg configs/badminton_temporal.yaml --name temporal_v1
+python train_badminton.py --cfg configs/badminton_temporal.yaml --name temporal_v1 --gpu 0
 
 # Inference with the trained weights
 python infer_badminton.py --cfg configs/badminton_temporal.yaml --split test \
-    --weights outputs/runs/temporal_v1/best.pth --out outputs/infer/temporal_v1
+    --weights outputs/runs/temporal_v1/best.pth --out outputs/infer/temporal_v1 --gpu 0
 ```
+
+`--gpu` takes the number of one free GPU as shown by `nvidia-smi`; replace `0` with it. The scripts stop with an error when no GPU is given, so a run never lands on someone else's GPU by default.
 
 ## Documentation
 

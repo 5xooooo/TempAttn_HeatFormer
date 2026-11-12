@@ -1,8 +1,9 @@
 """Shared setup for the tests.
 
-Run from the repo root:
-    HEATFORMER_ROOT_DIR=$PWD HEATFORMER_BASE_DATA_DIR=<dir with SMPL files> \
+Run from the repo root, on one free GPU (nvidia-smi numbering):
+    CUDA_VISIBLE_DEVICES=<gpu> HEATFORMER_ROOT_DIR=$PWD HEATFORMER_BASE_DATA_DIR=<dir with SMPL files> \
         python -m unittest discover -s tests -v
+CUDA_VISIBLE_DEVICES='' runs everything on the CPU.
 Optional:
     BADMINTON_CROPS_ROOT   real badminton crops (otherwise random data is used)
     HEATFORMER_CKPT        HeatFormer checkpoint (otherwise random weights; the loading test is skipped)
@@ -14,6 +15,12 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 os.environ.setdefault('HEATFORMER_ROOT_DIR', REPO)
+
+# Same rule as the entry points: never fall back to GPU 0 unnoticed on a shared machine.
+if 'CUDA_VISIBLE_DEVICES' not in os.environ:
+    raise SystemExit('Choose a GPU for the tests: CUDA_VISIBLE_DEVICES=N python -m unittest discover -s tests '
+                     "(CUDA_VISIBLE_DEVICES='' runs on the CPU).")
+os.environ['CUDA_DEVICE_ORDER'] = 'PCI_BUS_ID'
 
 import torch  # noqa: E402
 

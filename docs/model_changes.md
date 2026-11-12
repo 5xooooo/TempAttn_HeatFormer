@@ -1,6 +1,6 @@
 # 模型改動：和官方 HeatFormer 的差異
 
-給要讀或修改模型程式的組員。這份只講模型本身，訓練與推論腳本的差異看 [settings.md](settings.md)，設計理由看 [temporal_notes.md](temporal_notes.md)。
+這份只講模型本身，訓練與推論腳本的差異看 [settings.md](settings.md)，設計理由看 [temporal_notes.md](temporal_notes.md)。
 
 ## 總覽
 

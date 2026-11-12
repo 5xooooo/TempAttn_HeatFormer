@@ -1,3 +1,16 @@
+# TempAttn_HeatFormer
+
+Course project: temporal attention on top of [HeatFormer](https://github.com/kyotovision-public/HeatFormer) (CVPR 2025, MIT License), applied to multi-view badminton footage. The original code is unchanged unless `MODEL.TEMPORAL.ENABLE` is set.
+
+- How to run (three commands), config, data format, inference output: [docs/temporal.md](docs/temporal.md)
+- Where the attention sits, design decisions, test results, memory / speed, known issues: [docs/temporal_notes.md](docs/temporal_notes.md)
+- Configs: `asset/badminton_baseline.yaml` (original model) and `asset/badminton_temporal.yaml` (with temporal attention)
+- Entry points: `tools/train_badminton.py`, `tools/infer_sequence.py`, tests in `tests/`
+
+The original README follows.
+
+---
+
 # HeatFormer: A Neural Optimizer for Multiview Human Mesh Recovery
 This is the offical [Pytorch](https://pytorch.org/) implementation of the paper : 
 [[arXiv](https://arxiv.org/abs/2412.04456)] [[project page](https://vision.ist.i.kyoto-u.ac.jp/research/heatformer/)]

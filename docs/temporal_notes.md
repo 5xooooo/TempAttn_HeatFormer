@@ -151,3 +151,14 @@ T=8、50 iter 的結果：
 - 訓練流程（B）：frozen / lr 分組、驗證指標、checkpoint 儲存格式。`tools/smoke_temporal.py` 存的 `trained_params.pth` 只是「有變動的 tensor」，可當參考。
 - 評估（C）：`tools/infer_sequence.py` 的輸出已含逐幀逐視角的預測與 GT 關節；時間平滑度（加速度誤差、jitter）還沒有算。
 - ablation 開關、資料增強（整段序列共用同一組增強參數）之後再加。
+
+## 7. 後續（同日稍晚）：config 拆分與訓練入口
+
+PR #1 合併後補上的部分。
+
+- `asset/train_badminton_temporal.yaml` 改名為 `asset/badminton_temporal.yaml`，`SEQ_LEN` 從 16 改為 8（16 在單張 3090 上訓練不了，範例 config 應該要能直接跑）、`WINDOW_STRIDE` 8 → 4。
+- 新增 `asset/badminton_baseline.yaml`：與上面只差 `TEMPORAL.ENABLE: False`、`BATCH_SIZE: 2`。**只拆成兩組**：一組原版、一組 temporal；其他差異（T、lr、ALIGN）用命令列覆寫，正式實驗再另存 yaml。原版不 fine-tune的對照不需要訓練，直接讀官方 checkpoint 推論。
+- 新增 `tools/train_badminton.py`（step 計數、從官方 checkpoint 出發、loss 組合同 `Trainer`、checkpoint 只存有訓練的 tensor）。沒有用官方 `train.py`，因為它會讀本機沒有的分散權重檔，而且是 epoch 制（T=8 一個 epoch 約 21 小時，不適合中途驗證）。
+- `tools/infer_sequence.py` 在 `TEMPORAL.ENABLE: False` 時改成逐幀跑原版模型，輸出格式與序列模式相同（`transl` 自行計算），所以兩種模型用同一套評估。
+- 驗證：官方權重下，baseline 逐幀推論與 temporal（恆等）序列推論在同一個 rally 上的差異 < 2e-5（rot6d），MPJPE 都是 97.4 mm。兩份 yaml 各跑 4 步訓練 + 2 次驗證 + 存檔，`--weights` 能載回 `best.pth`。
+- 已知：訓練入口用的凍結策略是「凍結模組維持 eval」，官方 `Trainer` 是 `model.train()` 全開（BatchNorm 統計會被改寫）；兩份 yaml 用同一策略，比較仍公平。smplx 層的佔位參數（`smpl.*`）不列入訓練。

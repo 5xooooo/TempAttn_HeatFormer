@@ -36,7 +36,7 @@ MAX_ITERS, MAX_RALLIES = 50, 2
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--cfg', default=os.path.join(REPO, 'asset', 'train_badminton_temporal.yaml'))
+    ap.add_argument('--cfg', default=os.path.join(REPO, 'asset', 'badminton_temporal.yaml'))
     ap.add_argument('--seq_len', type=int, default=8)
     ap.add_argument('--iters', type=int, default=MAX_ITERS)
     ap.add_argument('--infer_rallies', type=int, default=MAX_RALLIES, help='0 = skip inference')

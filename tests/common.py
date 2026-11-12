@@ -19,7 +19,7 @@ import torch  # noqa: E402
 
 from lib.core.config import update_cfg  # noqa: E402
 
-CFG_FILE = os.path.join(REPO, 'asset', 'train_badminton_temporal.yaml')
+CFG_FILE = os.path.join(REPO, 'configs', 'badminton_temporal.yaml')
 HAS_DATA = bool(os.environ.get('BADMINTON_CROPS_ROOT'))
 HAS_CKPT = bool(os.environ.get('HEATFORMER_CKPT'))
 DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'

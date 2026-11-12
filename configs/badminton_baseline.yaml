@@ -1,5 +1,6 @@
-# HeatFormer (iter 3) + temporal attention on badminton multi-view sequences.
-# Copy of train_iter3.yaml with: 5 views, badminton data, no adversarial loss, TEMPORAL on.
+# Original HeatFormer (iter 3) on badminton data: the baseline for the temporal attention experiments.
+# Identical to badminton_temporal.yaml except TEMPORAL.ENABLE is False, so the model is the
+# unmodified lib/models/HeatFormer.py and batches are single frames (B, V, ...).
 #
 # Paths are not stored here. Set them with environment variables (or fill the two keys below):
 #   HEATFORMER_ROOT_DIR       repo root (default: <cwd>/HeatFormer)
@@ -9,7 +10,7 @@
 DEBUG : False
 DEBUG_ITER : 5
 J_regressor : 'J_regressor_h36m_correct.npy'
-LOGDIR : outputs/train_badminton_temporal
+LOGDIR : outputs/runs/baseline
 DEVICE : cuda
 EPOCH : 50
 DRY_RUN : False
@@ -44,7 +45,7 @@ LOSS:
   VERTS_ALL: True
   HEATMAP: [0.001, 0.003, 0.005]
 TRAIN:
-  BATCH_SIZE: 1                     # sequences per batch; frames per batch = BATCH_SIZE * SEQ_LEN
+  BATCH_SIZE: 2                     # frames per batch (the fuser needs at least 2)
   DATASETS: ['badminton']
   EVAL_DATASETS: 'badminton'
   LR_STEP: [30, 40]
@@ -57,9 +58,9 @@ TRAIN:
 MODEL:
   PRETRAINED: ''
   TEMPORAL:
-    ENABLE: True
-    SEQ_LEN: 16
-    WINDOW_STRIDE: 8
+    ENABLE: False
+    SEQ_LEN: 8                      # unused while ENABLE is False
+    WINDOW_STRIDE: 4
     DIM: 512
     HEADS: 8
     MAX_LEN: 64

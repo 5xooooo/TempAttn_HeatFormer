@@ -4,6 +4,25 @@
 
 設計決定、測試數字與已知問題在 [temporal_notes.md](temporal_notes.md)。
 
+## 0. 三個指令
+
+環境變數設好之後（見 §1），從 repo 根目錄：
+
+```bash
+# (a) 原版 HeatFormer、官方權重、不訓練：直接對 test 推論（對照組）
+python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test --out outputs/infer_baseline
+
+# (b) 訓練 temporal attention（從官方權重出發；checkpoint 寫到 outputs/runs/<name>/）
+python train_badminton.py --cfg configs/badminton_temporal.yaml --name temporal_v1
+
+# (c) 用訓練好的權重對 test 推論（T 可以和訓練時不同）
+python infer_badminton.py --cfg configs/badminton_temporal.yaml --split test \
+    --weights outputs/runs/temporal_v1/best.pth --out outputs/infer_temporal_v1 MODEL.TEMPORAL.SEQ_LEN 16
+```
+
+要有「同樣在羽球資料上 fine-tune 過的原版」當公平對照，把 (b) 的 config 換成 `configs/badminton_baseline.yaml`。
+推論一律加 `--max_rallies N` 或 `--rallies <match>/<rally> ...` 可以只跑一部分。三個指令都只用一張 GPU（`CUDA_VISIBLE_DEVICES`）。
+
 ## 1. 環境與路徑
 
 所有指令都從 repo 根目錄執行。路徑用環境變數給：
@@ -27,7 +46,16 @@ export CUDA_VISIBLE_DEVICES=0
 
 ## 2. Config
 
-範例：[asset/train_badminton_temporal.yaml](../asset/train_badminton_temporal.yaml)（由 `train_iter3.yaml` 複製，改成 5 視角、羽球資料、關閉 adversarial loss、開啟 TEMPORAL）。
+兩份 yaml，只差 `MODEL.TEMPORAL.ENABLE`（與對應的 batch 大小），資料、split、loss、凍結模組都相同：
+
+| 檔案 | 模型 | batch | 用途 |
+|---|---|---|---|
+| [configs/badminton_baseline.yaml](../configs/badminton_baseline.yaml) | 原版 `HeatFormerEncoderDecoder` | 2 幀 | 對照組：直接讀官方 checkpoint 推論，或在羽球資料上 fine-tune |
+| [configs/badminton_temporal.yaml](../configs/badminton_temporal.yaml) | `HeatFormerTemporal` | 1 段 × T=8 幀 | 本專案的模型 |
+
+兩份都由官方 `train_iter3.yaml` 複製，改成 5 視角、羽球資料、關閉 adversarial loss。不要另外複製一份改數字，臨時的差異用命令列覆寫（例如 `MODEL.TEMPORAL.SEQ_LEN 10 TRAIN.LR 2e-5`，放在指令最後）；正式實驗再把它存成新的 yaml，檔名寫清楚差異。
+
+`SEQ_LEN` 只是資料切視窗的長度，模型本身不記 T（位置編碼表長 `MAX_LEN`，用多少切多少），所以訓練用 8、推論用 16 是可以的。
 
 | 參數 | 預設 | 說明 |
 |---|---|---|
@@ -55,7 +83,7 @@ export CUDA_VISIBLE_DEVICES=0
 from lib.core.config import update_cfg
 from lib.dataset.badminton_sequence import build_badminton_sequence_dataset, get_badminton_loaders
 
-cfg = update_cfg('asset/train_badminton_temporal.yaml')
+cfg = update_cfg('configs/badminton_temporal.yaml')
 ds = build_badminton_sequence_dataset(cfg, 'train')      # 'train' / 'val' / 'test'
 train_loader, valid_loader = get_badminton_loaders(cfg)   # 同 lib/dataset/data_loaders.get_loaders_multiview(cfg)
 ```
@@ -132,17 +160,20 @@ missing = load_heatformer_checkpoint(model, '/path/to/model_best_iter3.pth.tar')
 
 要訓練的參數：temporal 的參數名稱都以 `temporal.` 開頭，可用 `model.temporal.parameters()` 另外設 learning rate。
 
-## 6. 序列推論
+## 6. 推論（兩種模型、同一種輸出）
 
 ```bash
-python tools/infer_sequence.py --cfg asset/train_badminton_temporal.yaml \
-    --split test --max_rallies 2 --out outputs/infer
+python infer_badminton.py --cfg configs/badminton_temporal.yaml --split test --max_rallies 2 --out outputs/infer
+python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test --max_rallies 2 --out outputs/infer_baseline
 # 指定 rally：            --rallies 250111_1/1_01_00 250111_1/1_01_01
-# 疊上訓練後的權重：      --weights outputs/smoke/T8/trained_params.pth
-# 覆寫 config（放最後）： MODEL.TEMPORAL.SEQ_LEN 8 MODEL.TEMPORAL.ALIGN pgt
+# 疊上訓練後的權重：      --weights outputs/runs/temporal_v1/best.pth
+# 覆寫 config（放最後）： MODEL.TEMPORAL.SEQ_LEN 16 MODEL.TEMPORAL.ALIGN pgt
 ```
 
-`--weights` 是 state dict（或 `{'model': state dict}`），會以 `strict=False` 疊在基礎 checkpoint 上，所以可以只存有訓練到的參數。
+- `TEMPORAL.ENABLE: True`：切視窗（含對齊結尾的最後一個視窗）、每幀取最靠近視窗中央的那次結果。長度不足 `SEQ_LEN` 的 rally 沒有輸出。
+- `TEMPORAL.ENABLE: False`：原版模型逐幀跑（一次 `--batch` 幀，預設 2），每一幀都有輸出。
+- 兩種模式的輸出檔格式完全相同，C 的評估程式只要寫一套。官方權重下兩者結果一致（差異 < 2e-5）。
+- `--weights` 是 state dict（或 `{'model': state dict}`），以 `strict=False` 疊在基礎 checkpoint 上；`train_badminton.py` 存的 `best.pth` / `last.pth` 直接可用。
 
 每個 rally、每位球員一個檔案 `<out>/<match>/<rally>_<player>.npz`（N = 幀數）：
 
@@ -165,13 +196,25 @@ python tools/infer_sequence.py --cfg asset/train_badminton_temporal.yaml \
 在自己的程式裡用：
 
 ```python
-from tools.infer_sequence import infer_dataset, save_results   # 或把 tools/ 加進 sys.path
+from infer_badminton import infer_dataset, save_results   # 從 repo 根目錄執行
 ds = build_badminton_sequence_dataset(cfg, 'test', rallies=['250111_1/1_01_00'], cover_tail=True)
 results = infer_dataset(model, ds, cfg.DEVICE)   # {(match, rally, player): {欄位: ndarray}}
 save_results(results, 'outputs/infer')
 ```
 
-## 7. 測試與 smoke run
+## 7. 訓練入口
+
+```bash
+python train_badminton.py --cfg configs/badminton_temporal.yaml --name temporal_v1 \
+    --max_steps 20000 --val_every 1000 --val_max 200
+```
+
+- 從官方 checkpoint 出發。訓練的參數 = 官方會訓練的（Decoder、pos_embed、decpose_smpl、decshape_smpl）+ temporal；fuser、影像 ViT、GCEstimator、HeatEncoder 凍結且維持 eval 模式。
+- Loss 與 `lib/core/trainer.py` 的組合相同（3D、2D、global orient、body pose、beta、heatmap、verts），沒有 adversarial。要改 loss、凍結策略、learning rate 分組，改這支檔案的 `compute_loss` / `trainable_parameters` 即可。
+- 以 step 計數；每 `--val_every` 步在 val split 抽 `--val_max` 個樣本驗證（MPJPE、PA-MPJPE、MPVPE），存 `last.pth`，PA-MPJPE 最好的存 `best.pth`。checkpoint 只含有訓練的 tensor（約 400 MB），`log.csv`、`config.yaml`、`args.json` 在同一目錄。
+- 單張 3090：T=8 約 3.2 s/step、16 GB；T=10 約 4 s/step、19 GB；T ≥ 11 放不下。
+
+## 8. 測試與 smoke run
 
 ```bash
 python -m unittest discover -s tests -v

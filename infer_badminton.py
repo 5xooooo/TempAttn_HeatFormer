@@ -1,8 +1,10 @@
 """
 Inference over whole rallies, saving per-frame predictions in one format for both models.
 
-    python infer_badminton.py --cfg configs/badminton_temporal.yaml --split test --max_rallies 2 --out outputs/infer
-    python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test --max_rallies 2 --out outputs/infer_baseline
+    python infer_badminton.py --cfg configs/badminton_temporal.yaml --split test --max_rallies 2 --out outputs/infer --gpu 0
+    python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test --max_rallies 2 --out outputs/infer_baseline --gpu 0
+
+--gpu takes the nvidia-smi number of one free GPU; without it CUDA_VISIBLE_DEVICES must be set.
 
 MODEL.TEMPORAL.ENABLE True: each rally is cut into windows of SEQ_LEN frames (step WINDOW_STRIDE,
 plus one window aligned to the end). A frame that falls into several windows keeps the prediction
@@ -32,6 +34,7 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 from lib.core.config import update_cfg  # noqa: E402
+from lib.utils.gpu import select_gpu  # noqa: E402
 from lib.dataset.badminton import build_badminton_dataset  # noqa: E402
 from lib.dataset.badminton_sequence import build_badminton_sequence_dataset, stack_time  # noqa: E402
 from lib.models.build import build_heatformer  # noqa: E402
@@ -188,6 +191,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--cfg', default=os.path.join(REPO, 'configs', 'badminton_temporal.yaml'))
     ap.add_argument('--split', default='test', choices=['train', 'val', 'test'])
+    ap.add_argument('--gpu', type=int, help='GPU number as shown by nvidia-smi; required unless CUDA_VISIBLE_DEVICES is set')
     ap.add_argument('--rallies', nargs='*', help="'match/rally' names; default: the first --max_rallies of the split")
     ap.add_argument('--max_rallies', type=int, default=2)
     ap.add_argument('--weights', help='state dict (or {"model": state dict}) loaded on top of the base '
@@ -199,6 +203,8 @@ def main():
 
     cfg = update_cfg(args.cfg)
     cfg.merge_from_list(args.opts)
+    if cfg.DEVICE == 'cuda':
+        print(f'GPU {select_gpu(args.gpu)}', flush=True)
     model = build_heatformer(cfg)
     if args.weights:
         print(f'Loaded {load_weights(model, args.weights)} tensors from {args.weights}')

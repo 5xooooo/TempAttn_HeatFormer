@@ -2,8 +2,10 @@
 Train on the badminton data, with or without temporal attention, from the official checkpoint.
 
     export HEATFORMER_ROOT_DIR=$PWD HEATFORMER_BASE_DATA_DIR=... BADMINTON_CROPS_ROOT=... HEATFORMER_CKPT=...
-    CUDA_VISIBLE_DEVICES=0 python train_badminton.py --cfg configs/badminton_temporal.yaml --name temporal_v1
-    CUDA_VISIBLE_DEVICES=0 python train_badminton.py --cfg configs/badminton_baseline.yaml --name baseline_v1
+    python train_badminton.py --cfg configs/badminton_temporal.yaml --name temporal_v1 --gpu 0
+    python train_badminton.py --cfg configs/badminton_baseline.yaml --name baseline_v1 --gpu 0
+
+--gpu takes the nvidia-smi number of one free GPU; without it CUDA_VISIBLE_DEVICES must be set.
 
 Config overrides go last, e.g. `... --name t10 MODEL.TEMPORAL.SEQ_LEN 10`.
 
@@ -35,6 +37,7 @@ import torch  # noqa: E402
 from torch.utils.data import DataLoader, Subset  # noqa: E402
 
 from lib.core.config import update_cfg  # noqa: E402
+from lib.utils.gpu import select_gpu  # noqa: E402
 from lib.dataset.badminton import build_badminton_dataset  # noqa: E402
 from lib.dataset.badminton_sequence import build_badminton_sequence_dataset  # noqa: E402
 from lib.models.build import build_heatformer  # noqa: E402
@@ -129,6 +132,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--cfg', required=True)
     ap.add_argument('--name', required=True, help='run name -> outputs/runs/<name>')
+    ap.add_argument('--gpu', type=int, help='GPU number as shown by nvidia-smi; required unless CUDA_VISIBLE_DEVICES is set')
     ap.add_argument('--max_steps', type=int, default=20000)
     ap.add_argument('--val_every', type=int, default=1000)
     ap.add_argument('--val_max', type=int, default=200, help='validation samples (windows or frames); 0 = all')
@@ -141,6 +145,8 @@ def main():
 
     cfg = update_cfg(args.cfg)
     cfg.merge_from_list(args.opts)
+    if cfg.DEVICE == 'cuda':
+        print(f'GPU {select_gpu(args.gpu)}', flush=True)
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     out_dir = os.path.join(args.out_root, args.name)

@@ -4,6 +4,7 @@ Course project: temporal attention on top of [HeatFormer](https://github.com/kyo
 
 - How to run (three commands), config, data format, inference output: [docs/temporal.md](docs/temporal.md)
 - Where the attention sits, design decisions, test results, memory / speed, known issues: [docs/temporal_notes.md](docs/temporal_notes.md)
+- Configs explained, what differs from the official yaml, how to change parameters and run an ablation: [docs/settings.md](docs/settings.md)
 - Configs: `configs/badminton_baseline.yaml` (original model) and `configs/badminton_temporal.yaml` (with temporal attention)
 - Entry points (repo root, next to the official `train.py` / `eval.py`): `train_badminton.py`, `infer_badminton.py`; tests in `tests/`, dev checks in `tools/`
 

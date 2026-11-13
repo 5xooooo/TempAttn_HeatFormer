@@ -4,6 +4,7 @@ import torch
 from torch.utils.data import DataLoader
 
 import common
+from lib.dataset.badminton import build_badminton_dataset, view_groups
 from lib.dataset.badminton_sequence import build_badminton_sequence_dataset
 from lib.utils.temporal_utils import fold_time, unfold_time
 
@@ -19,7 +20,8 @@ EXPECTED_CAM = {'R': (3, 3), 't': (3,), 'K': (3, 3)}
 class SequenceDatasetTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.cfg = common.get_cfg(**{'MODEL.TEMPORAL.SEQ_LEN': T, 'MODEL.TEMPORAL.WINDOW_STRIDE': 4})
+        cls.cfg = common.get_cfg(**{'MODEL.TEMPORAL.SEQ_LEN': T, 'MODEL.TEMPORAL.WINDOW_STRIDE': 4,
+                                    'DATASET.SPLIT.VAL_PER_RALLY': 0})   # all windows of the val rallies
         cls.ds = build_badminton_sequence_dataset(cls.cfg, 'val')
         print(f'\n[{"real" if common.HAS_DATA else "FAKE"} data] {len(cls.ds)} windows, '
               f'{len(cls.ds.frame_dataset.files)} rallies')
@@ -36,7 +38,7 @@ class SequenceDatasetTest(unittest.TestCase):
         self.check_shapes(target, (T, V))
         meta = target['meta']
         self.assertEqual(tuple(meta['frame_indices'].shape), (T,))
-        self.assertEqual(meta['view_ids'].tolist(), list(self.cfg.DATASET.USE_VIEWS))
+        self.assertIn(meta['view_ids'].tolist(), view_groups(self.cfg))
         self.assertIsInstance(meta['match'], str)
         self.assertIsInstance(meta['rally'], str)
         for k, v in target.items():
@@ -76,14 +78,58 @@ class SequenceDatasetTest(unittest.TestCase):
             steps = {b - a for a, b in zip(frames, frames[1:])}
             self.assertEqual(steps, {int(files[fi]['stride'])}, f'{files[fi]["match"]}/{files[fi]["rally"]}: {frames}')
 
-    def test_split_is_by_match(self):
-        val = {f['match'] for f in self.ds.frame_dataset.files}
-        train = {f['match'] for f in build_badminton_sequence_dataset(self.cfg, 'train').frame_dataset.files}
-        test = {f['match'] for f in build_badminton_sequence_dataset(self.cfg, 'test').frame_dataset.files}
-        self.assertFalse(val & train)
-        self.assertFalse(val & test)
-        self.assertFalse(train & test)
-        self.assertTrue(val and train and test)
+    def test_splits_do_not_overlap(self):
+        """Test matches are separate matches; val rallies never appear in the train split."""
+        def names(split):
+            files = build_badminton_sequence_dataset(self.cfg, split).frame_dataset.files
+            return {f['match'] for f in files}, {(f['match'], f['rally']) for f in files}
+        (val_m, val_r), (train_m, train_r), (test_m, test_r) = names('val'), names('train'), names('test')
+        self.assertFalse(val_r & train_r)
+        self.assertFalse(test_m & train_m)
+        self.assertFalse(test_m & val_m)
+        self.assertTrue(val_r and train_r and test_r)
+
+    def test_val_per_rally_limits_samples(self):
+        cfg = common.get_cfg(**{'DATASET.SPLIT.VAL_PER_RALLY': 2})
+        frames = build_badminton_dataset(cfg, 'val')
+        per_file = {}
+        for fi, _ in frames.samples:
+            per_file[fi] = per_file.get(fi, 0) + 1
+        windows = build_badminton_sequence_dataset(cfg, 'val', seq_len=T, window_stride=4)
+        per_file_w = {}
+        for fi, _ in windows.windows:
+            per_file_w[fi] = per_file_w.get(fi, 0) + 1
+        if common.HAS_DATA:      # the fake data has no rally list; its val split is not thinned
+            self.assertEqual(max(per_file.values()), 2)
+            self.assertEqual(max(per_file_w.values()), 2)
+        self.assertGreater(len(windows), 0)
+
+    @unittest.skipUnless(common.HAS_DATA, 'needs the real crops')
+    def test_both_players_with_their_own_cameras(self):
+        files = self.ds.frame_dataset.files
+        self.assertEqual({f['player'] for f in files}, {0, 1})
+        for f in files:
+            self.assertEqual(f['use_views'], view_groups(self.cfg)[f['player']])
+            self.assertEqual(f['cams'][f['view_idx']].tolist(), f['use_views'])
+
+    @unittest.skipUnless(common.HAS_DATA, 'needs the real crops')
+    def test_jitter_only_when_asked(self):
+        plain = build_badminton_dataset(self.cfg, 'train', rallies=self.train_rally())
+        jittered = build_badminton_dataset(self.cfg, 'train', rallies=self.train_rally(), augment=True)
+        self.assertFalse(plain.augment)
+        self.assertTrue(jittered.augment)
+        self.assertTrue(torch.equal(plain[0]['trans_ad'], plain[0]['trans_ad']))
+        self.assertFalse(torch.equal(plain[0]['trans_ad'], jittered[0]['trans_ad']))
+        self.assertTrue(torch.equal(plain[0]['c_3d'], jittered[0]['c_3d']))      # the ground truth does not move
+
+    def train_rally(self):
+        import os
+        root = os.environ['BADMINTON_CROPS_ROOT']
+        match = sorted(d for d in os.listdir(root) if d not in self.cfg.DATASET.SPLIT.TEST)[0]
+        held_out = {f'{f["match"]}/{f["rally"]}' for f in self.ds.frame_dataset.files}
+        rally = sorted({p[:-6] for p in os.listdir(os.path.join(root, match)) if p.endswith('.npz')}
+                       - {r.split('/')[1] for r in held_out if r.startswith(match + '/')})[0]
+        return [f'{match}/{rally}']
 
     def test_cover_tail_reaches_every_frame(self):
         ds = build_badminton_sequence_dataset(self.cfg, 'val', cover_tail=True)

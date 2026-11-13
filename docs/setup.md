@@ -65,7 +65,7 @@ source env.sh
 
 ## 3. 確認能跑
 
-三個檢查合計大約 5 分鐘：單元測試約 2 分鐘，推論約 1 分鐘，訓練約 1.5 分鐘。
+三個檢查合計大約 10 分鐘：單元測試約 7 分鐘，推論約 1.5 分鐘，訓練約 1.5 分鐘。
 
 每個指令都要指定一張 GPU。先執行 `nvidia-smi`，找一張記憶體用量接近 0 的卡，下面以 0 號為例。訓練和推論用 `--gpu` 指定。單元測試沒有命令列參數，改用 `CUDA_VISIBLE_DEVICES` 指定。
 
@@ -83,8 +83,8 @@ python train_badminton.py --cfg configs/badminton_temporal.yaml --name check_tra
 
 各自成功的樣子：
 
-- 單元測試最後一行是 `OK`，共 25 個。
-- 推論最後印出 `saved outputs/check_infer/250111_1/1_01_00_0.npz: 85 frames x 5 views, MPJPE 97.4 mm, PA-MPJPE 38.9 mm`。用官方權重時數字應該一樣。
+- 單元測試最後一行是 `OK`，共 33 個。
+- 推論最後印出兩行 `saved outputs/check_infer/250111_1/1_01_00_0.npz ...` 和 `..._1.npz ...`，兩位球員各一個檔案。球員 0 用官方權重時是 MPJPE 104.4 mm、PA-MPJPE 42.7 mm。
 - 訓練最後印出 `done. best PA-MPJPE ...`，`outputs/runs/check_train/` 裡有 `best.pth`、`last.pth`、`log.csv`、`config.yaml`。
 
 過程中的 `WARNING: You are using a SMPL model, with only 10 shape coefficients.` 是正常的，可以忽略。檢查完可以刪掉 `outputs/check_infer` 和 `outputs/runs/check_train`。

@@ -35,77 +35,135 @@ python train_badminton.py --cfg configs/badminton_temporal.yaml --name t10_lr2e-
 - 每次訓練會把最終合併後的設定寫到 `outputs/runs/<name>/config.yaml`，重現用這份。
 - 路徑不寫在 yaml 裡，用環境變數（`HEATFORMER_ROOT_DIR`、`HEATFORMER_BASE_DATA_DIR`、`BADMINTON_CROPS_ROOT`、`HEATFORMER_CKPT`，見 temporal.md §1）。
 
-## 3. 兩份 yaml 與官方 `asset/train_iter3.yaml` 的差別
+## 3. 兩份 yaml 的設定，與先前 5 視角 fine-tune 的對應
 
-兩份 yaml 彼此只差 `MODEL.TEMPORAL.ENABLE`（與對應的 batch）。和官方相比，差異只有五類：
+兩份 yaml 的設定都對齊先前的 5 視角 fine-tune（`heatformer_finetune/runs/ft_B_1103_v1`，test MPJPE 18.4 mm、PA-MPJPE 14.1 mm）。`badminton_baseline.yaml` 就是那次實驗的設定。`badminton_temporal.yaml` 只改 attention、序列長度和步數。
 
-| 類別 | 官方 `train_iter3.yaml` | 我們的 | 原因 |
+| 項目 | 先前的 fine-tune | `badminton_baseline.yaml` | `badminton_temporal.yaml` |
 |---|---|---|---|
-| 資料 | `DATASETS: ['h36m','mpii3d']`、`EVAL_DATASETS: 'h36m'`、`NUM_VIEWS: 4`、`USE_VIEW_H36M/MPII3D`、`TRAIN_SAMPLING_*` | `DATASETS: ['badminton']`、`EVAL_DATASETS: 'badminton'`、`NUM_VIEWS: 5`、`USE_VIEWS: [0,2,4,7,9]`、`SPLIT`、`BADMINTON_ROOT` / `BADMINTON_FAKE` | 換資料集；一組 5 支相機；用比賽切 split |
-| Loss | `ADVERSARIAL: 0.0005` | `ADVERSARIAL: 0.0` | 不用 discriminator。其他權重（KP_2D 0.01、KP_3D 0.05、BETA 0.0005、GLOBAL_ORIENT 0.001、POSE 0.001、VERTS 0.0003、HEATMAP [0.001, 0.003, 0.005]）全部照官方 |
-| Batch | `BATCH_SIZE: 8`（幀） | baseline：2 幀；temporal：1 段 × T=8 幀 | 單張 24 GB GPU 的限制；temporal 每步看到的幀數和官方一樣是 8 |
-| 新增節點 | 無 | `MODEL.TEMPORAL.*`、`MODEL.PRETRAINED` | temporal 參數；checkpoint 路徑 |
-| 雜項 | `LOGDIR: LOG/debug` | `LOGDIR: outputs/runs/...`、`NUM_WORKERS: 4` | 輸出目錄；官方預設 16 個 worker |
+| 資料 | `crops_1103`，stride 5 | 相同 | 相同 |
+| 球員與相機 | 兩位球員，各自 5 支相機 | `VIEW_GROUPS: [[0,2,4,7,9],[1,3,5,6,8]]` | 相同 |
+| 模型 | 官方 `HeatFormer_pseudo_gt` | `HeatFormerTemporal`，`ATTENTION: False` | `ATTENTION: True` |
+| 根關節對齊 | 訓練與推論都用三角測量 | `ALIGN: 'pgt'` | 相同 |
+| GCEstimator | 解凍一起訓練 | `TRAIN_GCESTIMATOR: True` | 相同 |
+| 裁切框擾動 | 縮放 ±10%、平移 ±5%，只在訓練 | `JITTER_SCALE: 0.1`、`JITTER_SHIFT: 0.05` | 相同 |
+| 每步資料 | 隨機 2 幀 | `SEQ_LEN: 1`、`BATCH_SIZE: 2` | `SEQ_LEN: 8`、`BATCH_SIZE: 1` |
+| 步數 | 40000 | `MAX_STEPS: 40000` | `MAX_STEPS: 10000` |
+| 學習率 | 1e-5，第 30000 步 ×0.2 | `LR_STEPS: [30000]` | `LR_STEPS: [7500]` |
+| 驗證集 | 29 場 train 比賽各 2 條 rally，不進訓練 | `VAL_RALLIES: configs/splits/val_rallies_1103.txt` | 相同 |
+| 驗證樣本 | 每條 rally × 球員取 5 幀，共 580 個 | `VAL_PER_RALLY: 5` | `VAL_PER_RALLY: 1`，116 個視窗 |
+| 驗證間隔 | 2000 步 | `VAL_EVERY: 2000` | `VAL_EVERY: 1000` |
+| test | 250111_1、250111_2 | 相同 | 相同 |
+| Loss、起始權重、凍結模組 | 官方組合（不含 adversarial）、`model_best_iter3`、fuser / ViT / HeatEncoder 凍結 | 相同 | 相同 |
 
-**沒有變的**（都照官方）：`ITERS 3`、`QUERY_TYPE 3`、`FUSE_TYPE 'SCORE'`、decoder / encoder 深度 2、8 heads、`LR 1e-5`、Adam、`WD 0`、影像大小 384 / 256 / 96、`sigma 3`、`J_regressor_h36m_correct.npy`、`VERTS_ALL True`、三個預訓練權重路徑、PoseResNet 設定、`SCALE_FACTOR 0`、`ROT_FACTOR 0`、`FLIP False`（官方 fine-tune 階段本來就不做增強）。
+**步數用「看過的總幀數」對齊。** baseline 是 40000 步 × 2 幀，temporal 是 10000 步 × 8 幀，都是 8 萬幀。學習率衰減都放在 3/4 的位置。
+
+**temporal 的驗證集比較小。** 一個視窗有 8 幀，每條 rally 只取 1 個視窗，否則每次驗證要花半小時。兩份設定的驗證數字因此來自不同樣本，只用來選 checkpoint。模型之間的比較要看 test。
+
+### 已驗證與先前實驗相符
+
+用 `tools/check_against_finetune.py` 在同樣的 580 個驗證樣本上跑 baseline 設定，和舊實驗 `log.csv` 的數字比對：
+
+| 權重 | 指標 | 這個 repo | 先前的 fine-tune |
+|---|---|---|---|
+| 官方權重（第 0 步） | MPJPE / PA / MPVPE | 105.987 / 39.894 / 159.318 | 105.989 / 39.881 / 159.333 |
+| 舊實驗的 `best.pth`（第 38000 步） | MPJPE / PA / MPVPE | 17.733 / 12.880 / 21.331 | 17.730 / 12.884 / 21.338 |
+
+其他相符的項目：
+- 樣本數完全相同：train 236,658、val 580、test 24,459。
+- 可訓練參數相同，共 136,088,881 個。
+- 前 40 步的 loss 與各分項和舊 log 在同一個範圍（約 2.7，舊 log 是 2.4 到 2.9）。
+- 三角測量對齊的輸出和官方 `HeatFormer_pseudo_gt.py` 完全相同，差異為 0，有單元測試。
+
+重跑這項檢查：
+
+```bash
+python tools/check_against_finetune.py --gpu 0 --run /train-data-5-hdd/chenglin/heatformer_finetune/runs/ft_B_1103_v1
+```
+
+**還沒做的：** 沒有在這個 repo 完整重跑 40000 步。test 的評估範圍也不同，先前是完整逐幀推論（122,311 幀），這個 repo 只跑 stride 5 的裁切幀（24,459 幀）。
 
 ## 4. 各參數可以怎麼調
 
 ### 模型（`MODEL.TEMPORAL`）
 
-| 參數 | 預設 | 調整時注意 |
+| 參數 | 預設（兩份 yaml） | 調整時注意 |
 |---|---|---|
-| `ENABLE` | baseline False / temporal True | 唯一的 ablation 開關。False 時連模型 class 都是原版的 |
-| `SEQ_LEN` | 8 | 訓練用的視窗長度。單張 3090：8 → 16 GB、10 → 19 GB、≥ 11 OOM。**訓練和推論可以不同**（模型不記 T），推論可用 16。用偶數（奇數時凍結 fuser 的最後一批是 3 幀，較吃記憶體） |
-| `WINDOW_STRIDE` | 4 | 視窗起點間隔（以保留的幀計）。越小樣本越多但重疊越多；只影響資料量，不影響模型 |
-| `DIM` / `HEADS` | 512 / 8 | attention 寬度與 head 數。`DIM` 必須能被 `HEADS` 整除。改了之後舊的 temporal 權重不能載入 |
-| `MAX_LEN` | 64 | 位置編碼表的長度 = 允許的最大 T。改了舊權重不能載入 |
-| `ALIGN` | `'gt'` | 投影 SMPL heatmap 時根關節用 GT（`gt`）或三角測量（`pgt`）。`gt` 推論時會用到 GT 位置；沒有 GT 的場景要用 `pgt`。兩組實驗要用同一個 |
-| `FUSER_CHUNK` / `IMAGE_CHUNK` | 2 / 20 | 只影響記憶體，不影響結果。OOM 時先調小這兩個（但主要記憶體在 decoder 反向傳播，幫助有限） |
+| `ENABLE` | True | True 用 `HeatFormerTemporal`。False 用官方 `HeatFormer.py`，這時只能用 GT 對齊，GCEstimator 也不能訓練 |
+| `ATTENTION` | baseline False / temporal True | ablation 的開關。False 時跳過 attention 層，其餘完全相同 |
+| `SEQ_LEN` | baseline 1 / temporal 8 | 1 = 單幀。單張 3090 訓練：8 → 16.9 GB、10 → 20.0 GB、≥ 11 OOM。訓練和推論可以不同，推論可用 16。用偶數 |
+| `WINDOW_STRIDE` | 4 | 視窗起點間隔，只影響資料量 |
+| `DIM` / `HEADS` / `MAX_LEN` | 512 / 8 / 64 | 改了之後舊的 temporal 權重不能載入 |
+| `ALIGN` | `'pgt'` | `'pgt'` 用三角測量的根關節，不需要 GT。`'gt'` 用 GT 根關節，推論時也會用到 GT，只適合重現官方訓練設定。所有要互相比較的實驗必須用同一個 |
+| `TRAIN_GCESTIMATOR` | True | GCEstimator 負責全身朝向。False 會凍結它 |
+| `FUSER_CHUNK` / `IMAGE_CHUNK` | 2 / 20 | 只影響記憶體，不影響結果 |
 
 ### 訓練（`TRAIN`、`LOSS`）
 
-| 參數 | 預設 | 注意 |
-|---|---|---|
-| `TRAIN.BATCH_SIZE` | temporal 1 / baseline 2 | temporal 的單位是「段」，一段 = `SEQ_LEN` 幀；B·T ≥ 2（fuser 不能吃單幀） |
-| `TRAIN.LR` | 1e-5 | 官方 fine-tune 的值。`train_badminton.py` 目前**沒有 scheduler**，`LR_STEP` / `LR_FACTOR` 不會生效（官方是 epoch 制，要衰減得自己換算成 step 加進去） |
-| `LOSS.*` | 同官方 | 改權重直接改 yaml；要加新的 loss 項改 `train_badminton.py` 的 `compute_loss`（和 `lib/core/trainer.py` 的組合相同） |
-| `--max_steps` / `--val_every` / `--val_max` | 20000 / 1000 / 200 | 命令列參數，不在 yaml。T=8 約 3.2 s/step，20000 步約 18 小時 |
+| 參數 | 注意 |
+|---|---|
+| `TRAIN.BATCH_SIZE` | 單位是「段」，每步幀數 = `BATCH_SIZE × SEQ_LEN`，至少要 2 幀 |
+| `TRAIN.MAX_STEPS` / `VAL_EVERY` | 可用命令列 `--max_steps` / `--val_every` 覆寫。改 `SEQ_LEN` 或 `BATCH_SIZE` 時，記得讓總幀數維持 8 萬 |
+| `TRAIN.LR` / `LR_STEPS` / `LR_FACTOR` | 在 `LR_STEPS` 列出的步數把學習率乘上 `LR_FACTOR`。`LR_STEP`（沒有 S）是官方 `train.py` 用的 epoch 制設定，這裡不會生效 |
+| `LOSS.*` | 同官方。要加新的 loss 項改 `train_badminton.py` 的 `compute_loss` |
+
+速度：baseline 約 0.93 s/step，40000 步約 10.5 小時。temporal T=8 約 3.9 s/step，10000 步約 11 小時。都不含驗證。
 
 ### 資料（`DATASET`）
 
-| 參數 | 預設 | 注意 |
-|---|---|---|
-| `USE_VIEWS` | `[0,2,4,7,9]` | 相機 id 與順序。**`NUM_VIEWS` 必須等於它的長度**（fuser 依 `NUM_VIEWS` 建構）。改成 `[1,3,5,6,8]` 就是另一位球員 |
-| `SPLIT.TRAIN/VAL/TEST` | TRAIN 空、VAL 250216_1/2/4、TEST 250111_1/2 | 以比賽切；TRAIN 空 = 其餘全部。比賽 id 是字串，yaml 裡要加引號。TEST 是資料集原本的 test，不要動；VAL 是自選的 |
-| `BADMINTON_FAKE` | False | True = 隨機資料，沒資料的機器也能跑通流程 |
+| 參數 | 注意 |
+|---|---|
+| `VIEW_GROUPS` | 每位球員一組相機 id。**`NUM_VIEWS` 必須等於每一組的長度。** 留空時改用 `USE_VIEWS` 這一組 |
+| `JITTER_SCALE` / `JITTER_SHIFT` | 只作用在訓練資料。0 = 關閉 |
+| `SPLIT.TEST` | 以比賽切，資料集原本的 test，不要動 |
+| `SPLIT.VAL_RALLIES` / `VAL_PER_RALLY` | 驗證用的 rally 清單，這些 rally 會從訓練集扣掉。留空時改用 `SPLIT.VAL` 列出的整場比賽 |
+| `BADMINTON_FAKE` | True = 隨機資料，沒資料的機器也能跑通流程 |
 
-## 5. 做一組 ablation 的最小步驟
+**3 個視角：** 在指令最後覆寫兩個設定，其他不變。篩選幀時一律看檔案裡全部 5 支相機，所以 3 視角和 5 視角用的是完全相同的幀。
 
 ```bash
-# 1. 對照組（不訓練）：官方權重直接推論
-python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test --out outputs/infer/official --gpu 0
-
-# 2. 對照組（有訓練）：原版在羽球資料上 fine-tune，和 temporal 用同樣步數
-python train_badminton.py --cfg configs/badminton_baseline.yaml --name baseline_v1 --max_steps 20000 --gpu 0
-python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test \
-    --weights outputs/runs/baseline_v1/best.pth --out outputs/infer/baseline_v1 --gpu 0
-
-# 3. temporal
-python train_badminton.py --cfg configs/badminton_temporal.yaml --name temporal_v1 --max_steps 20000 --gpu 0
-python infer_badminton.py --cfg configs/badminton_temporal.yaml --split test \
-    --weights outputs/runs/temporal_v1/best.pth --out outputs/infer/temporal_v1 --gpu 0 MODEL.TEMPORAL.SEQ_LEN 16
+... DATASET.NUM_VIEWS 3 DATASET.VIEW_GROUPS "[[0,4,9],[1,5,8]]"
 ```
 
-三個輸出目錄的檔案格式相同（temporal.md §6），評估程式讀同一套。正式跑之前先 `--max_steps 200 --val_every 100` 看 loss 與速度。每個指令都用 `--gpu N` 指定一張空閒的 GPU，N 是 `nvidia-smi` 顯示的編號。
+## 5. 實驗指令
 
-注意 2 與 3 的差異不只是 attention：batch 的組成不同（隨機 2 幀 vs 一段連續 8 幀）。要把這個差異也排除，需要再加一個「序列 pipeline 但 attention 關閉」的開關（`TemporalAttention` 已有 `enable` 參數，只差 config 接線），目前還沒做。
+```bash
+# 參考列（不訓練）：官方權重直接推論
+python infer_badminton.py --cfg configs/badminton_baseline.yaml --split test --max_rallies 0 --out outputs/infer/official --gpu 0
+
+# A. baseline：5 視角、不加 temporal（等同先前的 fine-tune）
+python train_badminton.py --cfg configs/badminton_baseline.yaml --name baseline_v5 --gpu 0
+
+# B. temporal：5 視角
+python train_badminton.py --cfg configs/badminton_temporal.yaml --name temporal_v5 --gpu 0
+
+# C / D. 3 視角：同樣兩個指令，最後加上
+#   DATASET.NUM_VIEWS 3 DATASET.VIEW_GROUPS "[[0,4,9],[1,5,8]]"
+
+# 推論
+python infer_badminton.py --cfg configs/badminton_temporal.yaml --split test --max_rallies 0 \
+    --weights outputs/runs/temporal_v5/best.pth --out outputs/infer/temporal_v5 --gpu 0
+```
+
+`--max_rallies` 預設是 2，0 代表整個 split。推論時的視角設定要和訓練時相同。
+
+**序列對照組。** A 和 B 除了 attention，batch 組成也不同（隨機 2 幀 vs 連續 8 幀）。要排除這個差異，再跑一組「序列資料、attention 關閉」：
+
+```bash
+python train_badminton.py --cfg configs/badminton_baseline.yaml --name control_v5 --gpu 0 \
+    MODEL.TEMPORAL.SEQ_LEN 8 TRAIN.BATCH_SIZE 1 TRAIN.MAX_STEPS 10000 TRAIN.VAL_EVERY 1000 \
+    TRAIN.LR_STEPS "[7500]" DATASET.SPLIT.VAL_PER_RALLY 1
+```
+
+正式跑之前先用 `--max_steps 200 --val_every 100 --val_max 20` 看 loss 與速度。
 
 ## 6. 目前驗證過的範圍
 
 | 項目 | 狀態 |
 |---|---|
-| 單元測試（25 個：Dataset 形狀、視窗不跨 rally、恆等、權重載入、SMPL > 64、原版與 temporal 經 Trainer 訓練、GPU 指定） | 真實資料 + 官方權重通過；假資料 + 隨機權重通過 |
-| `train_badminton.py` 兩份 yaml | 各 4 步 + 驗證 + 存檔 + `--weights` 載回正常；`tools/smoke_temporal.py` T=8 跑過 50 步 |
-| `infer_badminton.py` 兩種模式 | 官方權重下 baseline（逐幀）與 temporal（恆等）結果一致，差異 < 2e-5 |
-| 官方 `train.py` / `eval.py` | **沒有跑過**。它們需要 H36M / MPI-INF-3DHP 資料和拆開的預訓練檔（`adafuse`、`heatmapper`、`HeatEncoder`、`img_vit`、`gcestimator.pth.tar`），這台機器都沒有，只有 `model_best_iter3.pth.tar`。這兩支檔案與它們用到的 `lib/` 程式沒有被修改（`git diff` 為空），`import` 與編譯正常；原版模型 class 經官方 `Trainer` 跑 train / validate / evaluate 的路徑在單元測試裡有驗證 |
+| 與先前 5 視角 fine-tune 相符 | 驗證指標重現，差異 ≤ 0.015 mm（見 §3） |
+| 單元測試 33 個 | 真實資料 + 官方權重通過；假資料 + 隨機權重通過 |
+| `train_badminton.py` | baseline 40 步、temporal T=8 4 步、T=10 2 步、序列對照組 2 步、3 視角 2 步，都含驗證與存檔 |
+| `infer_badminton.py` | 兩份 yaml 各 1 條 rally，兩位球員都有輸出。載入舊實驗 `best.pth` 時 MPJPE 17.9 / PA 12.9 mm（球員 0） |
+| 完整訓練 | **沒有跑過** |
+| 官方 `train.py` / `eval.py` | **沒有跑過**，這台機器沒有 H36M / MPI-INF-3DHP 資料與拆開的預訓練檔。這兩支檔案沒有修改 |

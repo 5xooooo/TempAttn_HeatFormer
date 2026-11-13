@@ -33,6 +33,10 @@ def build_heatformer(cfg, load_pretrained=True, submodules=None):
     load_pretrained: load the full HeatFormer checkpoint named by cfg.MODEL.PRETRAINED or the
     environment variable HEATFORMER_CKPT. If neither is set the model stays randomly initialised.
     """
+    tcfg = cfg.MODEL.TEMPORAL
+    assert tcfg.ENABLE or (tcfg.ALIGN == 'gt' and not tcfg.TRAIN_GCESTIMATOR), \
+        "MODEL.TEMPORAL.ALIGN 'pgt' and TRAIN_GCESTIMATOR need MODEL.TEMPORAL.ENABLE: True " \
+        "(set ATTENTION: False to run without the attention layer)"
     submodules = submodules or build_submodules(cfg)
     cls = HeatFormerTemporal if cfg.MODEL.TEMPORAL.ENABLE else HeatFormerEncoderDecoder
     model = cls(cfg=cfg, query_type=cfg.MODEL.QUERY_TYPE, **submodules).to(cfg.DEVICE)

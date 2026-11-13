@@ -106,6 +106,8 @@ python tools/check_against_finetune.py --gpu 0 --run /train-data-5-hdd/chenglin/
 | `TRAIN.MAX_STEPS` / `VAL_EVERY` | 可用命令列 `--max_steps` / `--val_every` 覆寫。改 `SEQ_LEN` 或 `BATCH_SIZE` 時，記得讓總幀數維持 8 萬 |
 | `TRAIN.LR` / `LR_STEPS` / `LR_FACTOR` | 在 `LR_STEPS` 列出的步數把學習率乘上 `LR_FACTOR`。`LR_STEP`（沒有 S）是官方 `train.py` 用的 epoch 制設定，這裡不會生效 |
 | `LOSS.*` | 同官方。要加新的 loss 項改 `train_badminton.py` 的 `compute_loss` |
+| `LOSS.SMOOTH` | 平滑項權重，預設 0（關閉）。比較預測和 GT 的加速度（連續三幀的二階差分，root-relative 3D 關節，最後一個 iteration），取 L1。跟 GT 比而不是壓到 0，所以真正的快速揮拍不會被抹平。只在 `SEQ_LEN ≥ 3` 時有作用，單幀訓練會忽略。權重的由來見 §5.1 |
+| `TRAIN.VIEW_DROPOUT.PROB` / `NUM` | 視角 dropout，預設 0（關閉）。每個訓練 batch 有 `PROB` 的機率拿掉 `NUM` 支隨機鏡頭，整個時間窗都拿掉同一支。拿掉的位置在 fuser 之前，所以三角測量、decoder、loss 都看不到那支鏡頭。至少保留 2 支。驗證和推論不會拿掉。需要 `MODEL.TEMPORAL.ENABLE: True`（兩份 yaml 都是） |
 
 速度：baseline 約 0.93 s/step，40000 步約 10.5 小時。temporal T=8 約 3.9 s/step，10000 步約 11 小時。都不含驗證。
 
@@ -157,6 +159,44 @@ python train_badminton.py --cfg configs/badminton_baseline.yaml --name control_v
 
 正式跑之前先用 `--max_steps 200 --val_every 100 --val_max 20` 看 loss 與速度。
 
+### 5.1 3 視角：時間序、平滑項、dropout 一次加一項
+
+每一組只比上一組多一樣東西。`$V3` 是 3 視角的兩個覆寫 `DATASET.NUM_VIEWS 3 DATASET.VIEW_GROUPS "[[0,4,9],[1,5,8]]"`；指令裡用 bash 陣列 `"${V3[@]}"` 傳入，中括號才不會被 shell 展開。
+
+| # | 名稱 | 指令 | 比上一組多了 |
+|---|---|---|---|
+| 1 | `baseline_v3` | `badminton_baseline.yaml` + `$V3` | 單幀、3 視角 |
+| 2 | `temporal_v3` | `badminton_temporal.yaml` + `$V3` | 時間序（8 幀 + attention） |
+| 3 | `smooth_v3` | 第 2 組 + `LOSS.SMOOTH 5.0` | 平滑項 |
+| 4 | `smooth_drop_v3` | 第 3 組 + `TRAIN.VIEW_DROPOUT.PROB 0.5` | 視角 dropout（3 支隨機拿掉 1 支） |
+
+第 1、2 組之間除了 attention，資料也從「隨機 2 幀」變成「連續 8 幀」。想把這兩件事拆開，再加序列對照組（上面的 `control_v5` 指令加 `$V3`）。
+
+```bash
+source env.sh
+V3=(DATASET.NUM_VIEWS 3 DATASET.VIEW_GROUPS "[[0,4,9],[1,5,8]]")
+python train_badminton.py --cfg configs/badminton_baseline.yaml --name baseline_v3     --gpu 0 "${V3[@]}"
+python train_badminton.py --cfg configs/badminton_temporal.yaml --name temporal_v3     --gpu 1 "${V3[@]}"
+python train_badminton.py --cfg configs/badminton_temporal.yaml --name smooth_v3       --gpu 0 "${V3[@]}" LOSS.SMOOTH 5.0
+python train_badminton.py --cfg configs/badminton_temporal.yaml --name smooth_drop_v3  --gpu 1 "${V3[@]}" LOSS.SMOOTH 5.0 TRAIN.VIEW_DROPOUT.PROB 0.5
+```
+
+3 視角 temporal 約 1.6 s/step、顯卡記憶體峰值 11.1 GB，所以一張 3090 可以同時跑兩組（會互相拖慢）。
+
+**`LOSS.SMOOTH 5.0` 怎麼來的。** 用 3 視角 temporal 跑 100 步（權重 1.0、dropout 0.5）：平滑項的原始值約 0.023–0.032，總 loss 約 2.3–3.4，所以權重 1 只佔約 1%。簡報寫的是 light smoothness term，取 5 讓它佔總 loss 約 5%。這只是起點，要確認可以再跑 1.0 / 10.0 做比較。
+
+**測試：全部鏡頭，以及少一支鏡頭。** dropout 的效果主要在少一支鏡頭時才看得出來，所以每一組都跑 4 次推論：
+
+```bash
+for d in none 0 1 2; do
+  arg=""; [ $d != none ] && arg="--drop_view $d"
+  python infer_badminton.py --cfg configs/badminton_temporal.yaml --split test --max_rallies 0 \
+      --weights outputs/runs/smooth_drop_v3/best.pth --out outputs/infer/smooth_drop_v3_drop$d --gpu 0 $arg "${V3[@]}"
+done
+```
+
+`--drop_view P` 會把每一組鏡頭的第 P 支（從 0 算）拿掉，每一幀都拿掉，而且在 fuser 之前。例如 `--drop_view 1` 會拿掉 4 號和 5 號。輸出的 `view_ids` 和每個視角的欄位會變成 2 支。第 1 組（`badminton_baseline.yaml`）也是同一個指令，只要換 yaml 和 `--weights`。
+
 ## 6. 目前驗證過的範圍
 
 | 項目 | 狀態 |
@@ -165,5 +205,6 @@ python train_badminton.py --cfg configs/badminton_baseline.yaml --name control_v
 | 單元測試 33 個 | 真實資料 + 官方權重通過；假資料 + 隨機權重通過 |
 | `train_badminton.py` | baseline 40 步、temporal T=8 4 步、T=10 2 步、序列對照組 2 步、3 視角 2 步，都含驗證與存檔 |
 | `infer_badminton.py` | 兩份 yaml 各 1 條 rally，兩位球員都有輸出。載入舊實驗 `best.pth` 時 MPJPE 17.9 / PA 12.9 mm（球員 0） |
+| 平滑項、視角 dropout、`--drop_view` | `tests/test_view_dropout.py` 11 個測試，真實資料 + 官方權重通過。拿掉一支鏡頭的輸出，和資料本來就只有另外兩支鏡頭時相同。3 視角 temporal + 平滑項 + dropout 跑過 100 步，含驗證與存檔 |
 | 完整訓練 | **沒有跑過** |
 | 官方 `train.py` / `eval.py` | **沒有跑過**，這台機器沒有 H36M / MPI-INF-3DHP 資料與拆開的預訓練檔。這兩支檔案沒有修改 |

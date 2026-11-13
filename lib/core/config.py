@@ -112,6 +112,10 @@ cfg.LOSS.NORMAL_VECTOR = 0.0
 cfg.LOSS.VERTS_ALL = False
 cfg.LOSS.NORMAL_VECTOR_ALL = False
 cfg.LOSS.HEATMAP = []
+# Temporal smoothness (train_badminton.py, sequence batches only, T >= 3): weight of the L1 distance
+# between predicted and ground-truth acceleration (second difference over consecutive frames) of the
+# root-relative 3D joints, final iteration, every view. 0 = off.
+cfg.LOSS.SMOOTH = 0.0
 
 cfg.TRAIN = CN()
 cfg.TRAIN.BATCH_SIZE = 16
@@ -128,6 +132,13 @@ cfg.TRAIN.LR = 0.00001
 cfg.TRAIN.WD = 0.0
 cfg.TRAIN.DISC_LR = 0.00001
 cfg.TRAIN.DISC_WD = 0.0
+# View dropout (train_badminton.py, training batches only): with probability PROB a batch loses NUM
+# randomly chosen cameras, the same ones for every frame of the batch (for a sequence: the whole window).
+# The cameras are removed before the frozen fuser, so they reach neither the triangulation, the
+# decoder nor the loss. Requires HeatFormerTemporal (MODEL.TEMPORAL.ENABLE). 0 = off.
+cfg.TRAIN.VIEW_DROPOUT = CN()
+cfg.TRAIN.VIEW_DROPOUT.PROB = 0.0
+cfg.TRAIN.VIEW_DROPOUT.NUM = 1
 
 cfg.MODEL = CN()
 cfg.MODEL.TYPE = 'transformer_decoder_token'

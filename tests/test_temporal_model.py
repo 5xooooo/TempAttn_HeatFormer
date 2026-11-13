@@ -28,8 +28,12 @@ def setUpModule():
     torch.backends.cudnn.deterministic = True
     torch.manual_seed(0)
 
-    cfg = common.get_cfg(**{'MODEL.TEMPORAL.SEQ_LEN': T})
-    cfg_off = common.get_cfg(**{'MODEL.TEMPORAL.ENABLE': False})
+    # Compared with the official lib/models/HeatFormer.py, which aligns with the ground-truth root and
+    # keeps the GCEstimator frozen; the 'pgt' / trainable-GCEstimator path is covered in test_sync_settings.py.
+    official = {'MODEL.TEMPORAL.ALIGN': 'gt', 'MODEL.TEMPORAL.TRAIN_GCESTIMATOR': False,
+                'DATASET.SPLIT.VAL_PER_RALLY': 0}
+    cfg = common.get_cfg(**{'MODEL.TEMPORAL.SEQ_LEN': T}, **official)
+    cfg_off = common.get_cfg(**{'MODEL.TEMPORAL.ENABLE': False}, **official)
     sub = build_submodules(cfg)
     base = HeatFormerEncoderDecoder(cfg=cfg_off, query_type=cfg.MODEL.QUERY_TYPE, **sub).to(cfg.DEVICE)
     temporal = HeatFormerTemporal(cfg=cfg, query_type=cfg.MODEL.QUERY_TYPE, **sub).to(cfg.DEVICE)

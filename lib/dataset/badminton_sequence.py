@@ -10,6 +10,7 @@ target gets a leading time axis, (T, V, ...), nested dicts included, plus
     }
 After a DataLoader: (B, T, V, ...); meta['match'] / meta['rally'] become lists of B strings.
 """
+import numpy as np
 import torch
 from torch.utils.data import Dataset, DataLoader
 
@@ -25,11 +26,12 @@ def stack_time(items):
 
 
 class BadmintonSequenceDataset(Dataset):
-    def __init__(self, frame_dataset, seq_len=16, window_stride=8, cover_tail=False):
+    def __init__(self, frame_dataset, seq_len=16, window_stride=8, cover_tail=False, max_per_rally=0):
         """
-        frame_dataset: BadmintonDataset / FakeBadmintonDataset. Its augmentation is switched off:
-                       all T frames must use the same views, in the same order, with the same cropping rule.
+        frame_dataset: BadmintonDataset / FakeBadmintonDataset. All T frames use the same views in the
+                       same order. Box jitter, when the frame dataset has it on, is drawn per frame.
         seq_len: T
+        max_per_rally: keep at most this many windows per rally and player, spread evenly (0 = all)
         window_stride: step between the starts of two windows of the same rally, counted in kept frames
         cover_tail: add one more window aligned to the end of each run so that no frame is left out
                     (for inference; training keeps the regular grid only)
@@ -38,7 +40,6 @@ class BadmintonSequenceDataset(Dataset):
         rally are first cut into runs with a constant frame step, and windows are taken inside
         each run. Runs shorter than seq_len are skipped.
         """
-        frame_dataset.disable_augmentation()
         self.frame_dataset = frame_dataset
         self.seq_len, self.window_stride = seq_len, window_stride
 
@@ -48,6 +49,7 @@ class BadmintonSequenceDataset(Dataset):
 
         self.windows = []   # (file index, [rows of the T frames])
         for fi, ks in rows.items():
+            first = len(self.windows)
             meta = frame_dataset.files[fi]
             step = int(meta['stride'])
             run = [ks[0]]
@@ -60,6 +62,10 @@ class BadmintonSequenceDataset(Dataset):
                     starts.append(len(run) - seq_len)
                 self.windows += [(fi, run[s:s + seq_len]) for s in starts]
                 run = [k]
+            n = len(self.windows) - first
+            if max_per_rally and n > max_per_rally:
+                pick = ((np.arange(max_per_rally) + 0.5) * n / max_per_rally).astype(int)   # evenly spaced, centred
+                self.windows[first:] = [self.windows[first + i] for i in pick]
 
     def __len__(self):
         return len(self.windows)
@@ -72,7 +78,7 @@ class BadmintonSequenceDataset(Dataset):
             'rally': meta['rally'],
             'player': int(meta['player']),
             'frame_indices': torch.as_tensor([int(meta['frames'][k]) for k in ks], dtype=torch.long),
-            'view_ids': torch.as_tensor(self.frame_dataset.use_views, dtype=torch.long),
+            'view_ids': torch.as_tensor(meta['use_views'], dtype=torch.long),
         }
 
     def __getitem__(self, idx):
@@ -82,14 +88,28 @@ class BadmintonSequenceDataset(Dataset):
         return target
 
 
-def build_badminton_sequence_dataset(cfg, split, rallies=None, seq_len=None, window_stride=None, cover_tail=False):
+def build_badminton_sequence_dataset(cfg, split, rallies=None, seq_len=None, window_stride=None, cover_tail=False,
+                                     augment=False):
+    """Windows of one split. For the val split, DATASET.SPLIT.VAL_PER_RALLY limits the windows per rally
+    (the frames themselves are not thinned, otherwise no consecutive run would be left)."""
     tcfg = cfg.MODEL.TEMPORAL
+    per_rally = cfg.DATASET.SPLIT.VAL_PER_RALLY if split == 'val' else 0
+    if per_rally:
+        cfg = cfg.clone()
+        cfg.DATASET.SPLIT.VAL_PER_RALLY = 0
     return BadmintonSequenceDataset(
-        build_badminton_dataset(cfg, split, rallies=rallies),
+        build_badminton_dataset(cfg, split, rallies=rallies, augment=augment),
         seq_len=seq_len or tcfg.SEQ_LEN,
         window_stride=window_stride or tcfg.WINDOW_STRIDE,
         cover_tail=cover_tail,
+        max_per_rally=per_rally,
     )
+
+
+def use_sequences(cfg):
+    """True when batches are (B, T, V, ...) windows; False when they are (B, V, ...) single frames
+    (the original model, or HeatFormerTemporal with SEQ_LEN 1)."""
+    return cfg.MODEL.TEMPORAL.ENABLE and cfg.MODEL.TEMPORAL.SEQ_LEN > 1
 
 
 def get_badminton_loaders(cfg):
@@ -97,10 +117,8 @@ def get_badminton_loaders(cfg):
 
     MODEL.TEMPORAL.ENABLE: batches are (B, T, V, ...) windows; otherwise (B, V, ...) single frames.
     """
-    assert cfg.DATASET.NUM_VIEWS == len(cfg.DATASET.USE_VIEWS), \
-        'DATASET.NUM_VIEWS must equal len(DATASET.USE_VIEWS): the fuser is built for NUM_VIEWS views'
     build = build_badminton_sequence_dataset if cfg.MODEL.TEMPORAL.ENABLE else build_badminton_dataset
-    train_db, valid_db = build(cfg, 'train'), build(cfg, 'val')
+    train_db, valid_db = build(cfg, 'train', augment=True), build(cfg, 'val')
 
     train_loader = DataLoader(train_db, batch_size=cfg.TRAIN.BATCH_SIZE, shuffle=True, drop_last=True,
                               pin_memory=True, num_workers=cfg.NUM_WORKERS)

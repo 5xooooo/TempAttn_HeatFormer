@@ -76,6 +76,13 @@ cfg.DATASET.FLIP = True
 # ---- badminton multi-view data (lib/dataset/badminton.py) ----
 # Camera ids used for every sample, in this order.
 cfg.DATASET.USE_VIEWS = [0, 2, 4, 7, 9]
+# Several camera groups, one per player, e.g. [[0, 2, 4, 7, 9], [1, 3, 5, 6, 8]]: a crop file is read with
+# the first group whose cameras it all contains. Empty -> the single group USE_VIEWS.
+# Every group must have NUM_VIEWS cameras.
+cfg.DATASET.VIEW_GROUPS = []
+# Random scaling / shifting of the person box for training samples (fractions of the box size); 0 = off.
+cfg.DATASET.JITTER_SCALE = 0.0
+cfg.DATASET.JITTER_SHIFT = 0.0
 # Directory with the per-rally crop files (<match>/<rally>_<player>.npz + .pack).
 # Empty -> environment variable BADMINTON_CROPS_ROOT.
 cfg.DATASET.BADMINTON_ROOT = ''
@@ -86,6 +93,11 @@ cfg.DATASET.SPLIT = CN()
 cfg.DATASET.SPLIT.TRAIN = []
 cfg.DATASET.SPLIT.VAL = []
 cfg.DATASET.SPLIT.TEST = []
+# Text file (one 'match/rally' per line, path relative to the repo) with rallies of the TRAIN matches
+# that form the val split instead of whole matches; they are removed from the train split. Empty = use VAL.
+cfg.DATASET.SPLIT.VAL_RALLIES = ''
+# Val samples kept per rally and player, spread evenly over the rally; 0 = all.
+cfg.DATASET.SPLIT.VAL_PER_RALLY = 0
 
 cfg.LOSS = CN()
 cfg.LOSS.CUMSUM = False
@@ -107,6 +119,10 @@ cfg.TRAIN.DATASETS = ['h36m', 'mpii3d']
 cfg.TRAIN.EVAL_DATASETS = 'h36m'
 cfg.TRAIN.LR_STEP = [20, 30, 40]
 cfg.TRAIN.LR_FACTOR = 0.2
+# ---- step-based training (train_badminton.py) ----
+cfg.TRAIN.MAX_STEPS = 20000
+cfg.TRAIN.VAL_EVERY = 1000
+cfg.TRAIN.LR_STEPS = []   # steps at which the learning rate is multiplied by LR_FACTOR
 cfg.TRAIN.OPTIM = 'Adam'
 cfg.TRAIN.LR = 0.00001
 cfg.TRAIN.WD = 0.0
@@ -139,6 +155,10 @@ cfg.MODEL.WITH_IMG = True
 # ---- temporal attention (lib/models/temporal.py), off by default ----
 cfg.MODEL.TEMPORAL = CN()
 cfg.MODEL.TEMPORAL.ENABLE = False
+# False keeps HeatFormerTemporal and its data pipeline but skips the attention layer (control runs).
+cfg.MODEL.TEMPORAL.ATTENTION = True
+# True: the GCEstimator (global orientation) is trained too. Only HeatFormerTemporal supports it.
+cfg.MODEL.TEMPORAL.TRAIN_GCESTIMATOR = False
 cfg.MODEL.TEMPORAL.SEQ_LEN = 16        # frames per window (T)
 cfg.MODEL.TEMPORAL.WINDOW_STRIDE = 8   # step between window starts, in frames of the rally
 cfg.MODEL.TEMPORAL.DIM = 512           # width of the temporal attention layer

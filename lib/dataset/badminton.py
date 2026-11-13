@@ -66,16 +66,24 @@ def split_matches(cfg, split, all_matches):
 class BadmintonDataset(Dataset):
     def __init__(self, root, matches=None, use_views=(0, 2, 4, 7, 9), rallies=None,
                  j_regressor='J_regressor_h36m_correct.npy', img_size=384, ad_img_size=256, heatmap_size=96,
-                 jitter_scale=0.0, jitter_shift=0.0, min_inside=1.0):
+                 jitter_scale=0.0, jitter_shift=0.0, min_inside=1.0, view_groups=None,
+                 exclude_rallies=None, max_per_rally=0):
         """
         matches: keep these match ids only (None = all)
         use_views: camera ids, in the order they appear in the output; files that do not
                    contain all of them are skipped (each player is covered by one camera group)
+        view_groups: several such camera lists, e.g. one per player; a file is read with the first
+                     group it fully contains (None = [use_views]). All groups have the same length.
         rallies: keep these 'match/rally' only (None = all)
+        exclude_rallies: drop these 'match/rally'
+        max_per_rally: keep at most this many frames per file, spread evenly (0 = all)
         jitter_scale / jitter_shift: random box scaling / shifting (the only augmentation; 0 = off)
-        min_inside: a frame is kept if, in every used view, at least this fraction of joints is in the image
+        min_inside: a frame is kept if, in every camera of the file (used or not), at least this
+                    fraction of joints is in the image
         """
-        self.use_views = [int(v) for v in use_views]
+        self.view_groups = [[int(v) for v in g] for g in (view_groups or [use_views])]
+        assert len({len(g) for g in self.view_groups}) == 1, 'all view groups must have the same number of cameras'
+        self.use_views = self.view_groups[0]     # views of the first group; per file: files[i]['use_views']
         self.img_size, self.ad_img_size, self.heatmap_size = img_size, ad_img_size, heatmap_size
         self.jitter_scale, self.jitter_shift = jitter_scale, jitter_shift
         self.j_regressor = j_regressor
@@ -94,13 +102,21 @@ class BadmintonDataset(Dataset):
             rally = str(meta['rally'])
             if rallies is not None and f'{match}/{rally}' not in rallies:
                 continue
-            cams = meta['cams'].tolist()
-            if any(v not in cams for v in self.use_views):
+            if exclude_rallies and f'{match}/{rally}' in exclude_rallies:
                 continue
-            meta['view_idx'] = np.array([cams.index(v) for v in self.use_views])
+            cams = meta['cams'].tolist()
+            group = next((g for g in self.view_groups if all(v in cams for v in g)), None)
+            if group is None:
+                continue
+            meta['use_views'] = group
+            meta['view_idx'] = np.array([cams.index(v) for v in group])
             meta['match'], meta['rally'], meta['player'] = match, rally, int(meta['player'])
             meta['pack'] = path[:-len('.npz')] + '.pack'
-            keep = np.nonzero((meta['inside'][:, meta['view_idx']] >= min_inside).all(1))[0]
+            # judged on every camera stored in the file, not only the used ones, so that runs
+            # with fewer views train and test on exactly the same frames
+            keep = np.nonzero((meta['inside'] >= min_inside).all(1))[0]
+            if max_per_rally and len(keep) > max_per_rally:
+                keep = keep[np.linspace(0, len(keep) - 1, max_per_rally).round().astype(int)]
             if len(keep) == 0:
                 continue
             self.files.append(meta)
@@ -135,8 +151,9 @@ class BadmintonDataset(Dataset):
         c = np.array([(x0 + x1) / 2, (y0 + y1) / 2], np.float64)
         w, h = x1 - x0, y1 - y0
         if self.augment:
-            s = 1 + np.random.uniform(-self.jitter_scale, self.jitter_scale)
-            c = c + np.random.uniform(-self.jitter_shift, self.jitter_shift, 2) * np.array([w, h])
+            rng = np.random.default_rng()   # fresh entropy: independent across workers and frames
+            s = 1 + rng.uniform(-self.jitter_scale, self.jitter_scale)
+            c = c + rng.uniform(-self.jitter_shift, self.jitter_shift, 2) * np.array([w, h])
             w, h = w * s, h * s
         scale_max = max(w * MARGIN / 200, h * MARGIN / 200)
         scale_ori = np.array([scale_max, scale_max])
@@ -237,7 +254,8 @@ class FakeBadmintonDataset(Dataset):
                 # frames_per_rally shrinks with r so rallies have different lengths
                 n = max(frames_per_rally - 7 * r, 1)
                 self.files.append({'match': str(match), 'rally': f'1_00_{r + 1:02d}', 'player': 0, 'stride': stride,
-                                   'frames': np.arange(n) * stride, 'R': R, 't': t, 'K': K})
+                                   'frames': np.arange(n) * stride, 'R': R, 't': t, 'K': K,
+                                   'use_views': self.use_views})
                 self.samples += [(len(self.files) - 1, k) for k in range(n)]
 
     def __len__(self):
@@ -289,9 +307,35 @@ class FakeBadmintonDataset(Dataset):
         }
 
 
-def build_badminton_dataset(cfg, split, rallies=None):
-    """Per-frame dataset of one split ('train' / 'val' / 'test'), without augmentation."""
-    common = dict(use_views=cfg.DATASET.USE_VIEWS, img_size=cfg.DATASET.IMG_SIZE,
+def view_groups(cfg):
+    """DATASET.VIEW_GROUPS, or the single group DATASET.USE_VIEWS. Every group has NUM_VIEWS cameras."""
+    groups = [list(g) for g in cfg.DATASET.VIEW_GROUPS] or [list(cfg.DATASET.USE_VIEWS)]
+    assert all(len(g) == cfg.DATASET.NUM_VIEWS for g in groups), \
+        f'DATASET.NUM_VIEWS ({cfg.DATASET.NUM_VIEWS}) must equal the size of every camera group {groups}: ' \
+        f'the fuser is built for NUM_VIEWS views'
+    return groups
+
+
+def val_rallies(cfg):
+    """'match/rally' names listed in DATASET.SPLIT.VAL_RALLIES (None when it is not set)."""
+    path = cfg.DATASET.SPLIT.VAL_RALLIES
+    if not path:
+        return None
+    if not osp.isabs(path):
+        path = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))), path)
+    with open(path) as f:
+        return f.read().split()
+
+
+def build_badminton_dataset(cfg, split, rallies=None, augment=False):
+    """Per-frame dataset of one split ('train' / 'val' / 'test').
+
+    augment: apply DATASET.JITTER_SCALE / JITTER_SHIFT (training loaders only).
+    With DATASET.SPLIT.VAL_RALLIES the val split is those rallies of the train matches
+    (DATASET.SPLIT.VAL_PER_RALLY frames each) and the train split leaves them out.
+    """
+    groups = view_groups(cfg)
+    common = dict(use_views=groups[0], img_size=cfg.DATASET.IMG_SIZE,
                   ad_img_size=cfg.DATASET.AD_IMG_SIZE, heatmap_size=cfg.DATASET.HEATMAP_SIZE)
     if cfg.DATASET.BADMINTON_FAKE:
         names = {'train': ('fake_train_1', 'fake_train_2'), 'val': ('fake_val_1',), 'test': ('fake_test_1',)}
@@ -302,5 +346,18 @@ def build_badminton_dataset(cfg, split, rallies=None):
         f'badminton crops not found at "{root}": set DATASET.BADMINTON_ROOT or BADMINTON_CROPS_ROOT ' \
         f'(or DATASET.BADMINTON_FAKE: True to run on random data)'
     all_matches = sorted(d for d in os.listdir(root) if osp.isdir(osp.join(root, d)))
+    held_out = val_rallies(cfg)
+    is_val = split == 'val'
+    extra = {}
+    if held_out is not None:
+        if is_val:
+            split = 'train'                       # the held-out rallies belong to the train matches
+            rallies = [r for r in held_out if rallies is None or r in rallies]
+        elif split == 'train':
+            extra['exclude_rallies'] = set(held_out)
+    if is_val:
+        extra['max_per_rally'] = cfg.DATASET.SPLIT.VAL_PER_RALLY
+    if augment:
+        extra.update(jitter_scale=cfg.DATASET.JITTER_SCALE, jitter_shift=cfg.DATASET.JITTER_SHIFT)
     return BadmintonDataset(root, matches=split_matches(cfg, split, all_matches), rallies=rallies,
-                            j_regressor=cfg.J_regressor, **common)
+                            j_regressor=cfg.J_regressor, view_groups=groups, **common, **extra)

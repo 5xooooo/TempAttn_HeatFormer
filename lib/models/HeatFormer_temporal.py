@@ -38,24 +38,31 @@ class HeatFormerTemporal(HeatFormerEncoderDecoder):
             hidden_dim=tcfg.DIM,
             heads=tcfg.HEADS,
             max_len=tcfg.MAX_LEN,
-            enable=tcfg.ENABLE,
+            enable=tcfg.ENABLE and tcfg.ATTENTION,
         )
         assert tcfg.ALIGN in ('gt', 'pgt'), f'unknown MODEL.TEMPORAL.ALIGN {tcfg.ALIGN}'
         self.align = tcfg.ALIGN
         self.fuser_chunk = tcfg.FUSER_CHUNK
         self.image_chunk = tcfg.IMAGE_CHUNK
+        # Same switch as the earlier badminton fine-tune: the GCEstimator receives gradients.
+        self.train_gcestimator = tcfg.TRAIN_GCESTIMATOR
 
     # Modules that never receive gradients. They are kept in eval mode so that their
     # BatchNorm statistics stay those of the checkpoint and their output for a frame
     # does not depend on which other frames are in the batch.
     FROZEN = ('fuser', 'img_backbone', 'GCEstimator')
 
+    def frozen_modules(self):
+        """Names of the sub-modules that are not trained."""
+        names = [n for n in self.FROZEN if not (n == 'GCEstimator' and self.train_gcestimator)]
+        if not self.fuse_encoder_train:
+            names.append('fuse_encoder')
+        return names
+
     def train(self, mode=True):
         super().train(mode)
-        for name in self.FROZEN:
+        for name in self.frozen_modules():
             getattr(self, name).eval()
-        if not self.fuse_encoder_train:
-            self.fuse_encoder.eval()
         return self
 
     def run_frozen(self, module, x):
@@ -143,7 +150,7 @@ class HeatFormerTemporal(HeatFormerEncoderDecoder):
             hm_feat = self.encode_heatmap(heatmap)                # (batch * n_view 1024 16 12)
 
         # Estimate global orient
-        with torch.no_grad():
+        with torch.set_grad_enabled(self.train_gcestimator and torch.is_grad_enabled()):
             delta_global_orient, delta_cam = self.GCEstimator(img_feat)
 
         # Start Neural Optimization

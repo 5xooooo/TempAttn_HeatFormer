@@ -36,7 +36,7 @@ import torch  # noqa: E402
 from lib.core.config import update_cfg  # noqa: E402
 from lib.utils.gpu import select_gpu  # noqa: E402
 from lib.dataset.badminton import build_badminton_dataset  # noqa: E402
-from lib.dataset.badminton_sequence import build_badminton_sequence_dataset, stack_time  # noqa: E402
+from lib.dataset.badminton_sequence import build_badminton_sequence_dataset, stack_time, use_sequences  # noqa: E402
 from lib.models.build import build_heatformer  # noqa: E402
 from lib.utils.eval_utils import batch_compute_similarity_transform_torch  # noqa: E402
 from lib.utils.temporal_utils import fold_time, unfold_time  # noqa: E402
@@ -63,13 +63,14 @@ def frame_outputs(preds, target, T, V):
     return out
 
 
-def finalize(results, use_views):
+def finalize(results, views):
+    """views: {key: camera ids of that rally and player}."""
     final = {}
     for key, res in results.items():
         frames = sorted(res)
         final[key] = {k: np.stack([res[f][k] for f in frames]) for k in res[frames[0]]}
         final[key]['frame_indices'] = np.asarray(frames, np.int64)
-        final[key]['view_ids'] = np.asarray(use_views, np.int64)
+        final[key]['view_ids'] = np.asarray(views[key], np.int64)
     return final
 
 
@@ -82,7 +83,7 @@ def infer_frames(model, dataset, device, batch=2, log=print):
     if len(dataset) - starts[-1] == 1 and len(starts) > 1:
         starts.pop()
     bounds = list(zip(starts, starts[1:] + [len(dataset)]))
-    results = {}
+    results, views = {}, {}
     for bi, (a, b) in enumerate(bounds):
         rows = dataset.samples[a:b]
         target = stack_time([dataset.get(fi, k) for fi, k in rows])     # (n, V, ...)
@@ -93,9 +94,10 @@ def infer_frames(model, dataset, device, batch=2, log=print):
         for i, (fi, k) in enumerate(rows):
             meta = dataset.files[fi]
             key = (meta['match'], meta['rally'], int(meta['player']))
+            views[key] = meta['use_views']
             results.setdefault(key, {})[int(meta['frames'][k])] = {kk: v[i] for kk, v in out.items()}
         log(f'  batch {bi + 1}/{len(bounds)}  {key[0]}/{key[1]}_{key[2]}  frame {int(meta["frames"][k])}')
-    return finalize(results, dataset.use_views)
+    return finalize(results, views)
 
 
 @torch.no_grad()
@@ -104,11 +106,12 @@ def infer_dataset(model, dataset, device, log=print):
     model.eval()
     T = dataset.seq_len
     centre = (T - 1) / 2
-    results, best_dist = {}, {}
+    results, best_dist, views = {}, {}, {}
     for wi in range(len(dataset)):
         target = dataset[wi]
         meta = target.pop('meta')
         key = (meta['match'], meta['rally'], meta['player'])
+        views[key] = meta['view_ids'].tolist()
         target = {k: ({kk: vv[None] for kk, vv in v.items()} if isinstance(v, dict) else v[None])
                   for k, v in target.items()}                                   # add the batch axis
         move_dict_to_device(target, device)
@@ -126,7 +129,7 @@ def infer_dataset(model, dataset, device, log=print):
         log(f'  window {wi + 1}/{len(dataset)}  {key[0]}/{key[1]}_{key[2]}  '
             f'frames {meta["frame_indices"][0].item()}-{meta["frame_indices"][-1].item()}')
 
-    return finalize(results, dataset.frame_dataset.use_views)
+    return finalize(results, views)
 
 
 def check_result(res):
@@ -162,7 +165,7 @@ def save_results(final, out_dir, log=print):
 
 def pick_rallies(cfg, split, max_rallies):
     """First max_rallies 'match/rally' of the split (in sequence mode: those long enough for one window)."""
-    if cfg.MODEL.TEMPORAL.ENABLE:
+    if use_sequences(cfg):
         ds = build_badminton_sequence_dataset(cfg, split)
         files, order = ds.frame_dataset.files, [fi for fi, _ in ds.windows]
     else:
@@ -181,7 +184,8 @@ def pick_rallies(cfg, split, max_rallies):
 def load_weights(model, path):
     """Load a (possibly partial) state dict, e.g. train_badminton.py's last.pth, on top of the base checkpoint."""
     state = torch.load(path, map_location='cpu')
-    state = state.get('model', state)
+    # 'model': train_badminton.py; 'trainable': checkpoints of the earlier badminton fine-tune
+    state = state.get('model', state.get('trainable', state))
     unexpected = model.load_state_dict(state, strict=False).unexpected_keys
     assert not unexpected, f'unexpected keys in {path}: {unexpected[:10]}'
     return len(state)
@@ -214,7 +218,7 @@ def main():
     if cfg.DEVICE == 'cuda':
         torch.cuda.reset_peak_memory_stats()
     t0 = time.time()
-    if cfg.MODEL.TEMPORAL.ENABLE:
+    if use_sequences(cfg):
         dataset = build_badminton_sequence_dataset(cfg, args.split, rallies=rallies, cover_tail=True)
         assert len(dataset) > 0, 'no window: rallies missing from this split or shorter than SEQ_LEN'
         final = infer_dataset(model, dataset, cfg.DEVICE)

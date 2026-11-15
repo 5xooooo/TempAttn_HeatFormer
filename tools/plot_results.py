@@ -1,0 +1,181 @@
+"""
+Figures for the evaluation (static PNG, for slides and the report).
+
+    # metric bars of every model, all frames and hard frames, from eval_badminton.py output
+    python tools/plot_results.py summary --eval <eval dir> --out figures/metrics.png
+
+    # one rally and player over time: per-frame MPJPE and a joint trajectory against the reference
+    python tools/plot_results.py timeline --eval <eval dir> --pred baseline_v3=<dir> temporal_v3=<dir> \
+        --key 250111_1/1_01_00_0 --out figures/timeline_1_01_00_0.png
+
+Colours follow the model, never its rank: each model name keeps the same colour in every figure
+(MODEL_COLORS; unknown names take the next free slot of PALETTE).
+"""
+import argparse
+import csv
+import os
+import sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO)
+
+import matplotlib  # noqa: E402
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+
+from lib.eval.metrics import root_relative  # noqa: E402
+
+# Categorical palette in fixed order (validated light-mode steps).
+PALETTE = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948']
+REF_COLOR = '#52514e'          # reference: neutral ink, not a series colour
+TEXT, MUTED, GRID = '#0b0b0b', '#52514e', '#e4e3df'
+MODEL_COLORS = {'5view': PALETTE[0], 'baseline_v3': PALETTE[1], 'temporal_v3': PALETTE[2],
+                'smooth_v3': PALETTE[3], 'smooth_drop_v3': PALETTE[4]}
+METRICS = [('mpjpe', 'MPJPE (mm)'), ('pa_mpjpe', 'PA-MPJPE (mm)'),
+           ('accel', 'Accel (mm/s²)'), ('accel_err', 'Accel Error (mm/s²)')]
+JOINT_NAMES = ['pelvis', 'r_hip', 'r_knee', 'r_ankle', 'l_hip', 'l_knee', 'l_ankle', 'spine', 'thorax',
+               'neck', 'head', 'l_shoulder', 'l_elbow', 'l_wrist', 'r_shoulder', 'r_elbow', 'r_wrist']
+
+
+def color_of(name, used):
+    if name not in MODEL_COLORS:
+        free = [c for c in PALETTE if c not in MODEL_COLORS.values() and c not in used.values()]
+        MODEL_COLORS[name] = free[0] if free else MUTED
+    used[name] = MODEL_COLORS[name]
+    return MODEL_COLORS[name]
+
+
+def style(ax):
+    ax.spines[['top', 'right']].set_visible(False)
+    ax.spines[['left', 'bottom']].set_color(MUTED)
+    ax.tick_params(colors=MUTED, labelsize=9)
+    ax.grid(axis='x', color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+
+
+def read_summary(eval_dir):
+    with open(os.path.join(eval_dir, 'summary.csv')) as f:
+        rows = list(csv.DictReader(f))
+    for r in rows:
+        for m, _ in METRICS:
+            r[m] = float(r[m]) if r[m] not in ('', 'nan') else np.nan
+    return rows
+
+
+def plot_summary(eval_dir, out):
+    rows = read_summary(eval_dir)
+    models = [r['model'] for r in rows if r['subset'] == 'all' and not r['model'].startswith('reference')]
+    ref_name = next(r['model'] for r in rows if r['model'].startswith('reference'))
+    subsets = [('all', 'All frames'), ('hard', 'Hard frames')]
+    used = {}
+    fig, axes = plt.subplots(len(subsets), len(METRICS), figsize=(15, 1.2 + 0.55 * len(models) * len(subsets)),
+                             sharey=True, squeeze=False)
+    for si, (subset, subset_title) in enumerate(subsets):
+        by = {r['model']: r for r in rows if r['subset'] == subset}
+        for mi, (m, title) in enumerate(METRICS):
+            ax = axes[si, mi]
+            vals = [by[n][m] for n in models]
+            y = np.arange(len(models))
+            ax.barh(y, vals, height=0.6, color=[color_of(n, used) for n in models], edgecolor='white', linewidth=2)
+            vmax = np.nanmax(vals + ([by[ref_name][m]] if m == 'accel' else []))
+            for yi, v in zip(y, vals):
+                ax.text(v + vmax * 0.01, yi, f'{v:.0f}' if v >= 100 else f'{v:.1f}', va='center',
+                        fontsize=9, color=TEXT)
+            if m == 'accel':                        # the reference's own motion: what the prediction should match
+                ax.axvline(by[ref_name][m], color=REF_COLOR, linestyle='--', linewidth=1.5)
+                ax.text(by[ref_name][m], 1.0, ' reference', color=MUTED, fontsize=8, va='bottom',
+                        transform=ax.get_xaxis_transform())    # x in data, y at the top edge
+            ax.set_xlim(0, vmax * 1.18)
+            ax.set_yticks(y)
+            ax.set_yticklabels(models, fontsize=10, color=TEXT)
+            style(ax)
+            if si == 0:
+                ax.set_title(title, fontsize=11, color=TEXT, loc='left')
+        n_frames = by[models[0]]['frames']
+        axes[si, 0].set_ylabel(f'{subset_title}\n({n_frames} frames)', fontsize=10, color=TEXT)
+    axes[0, 0].invert_yaxis()                       # shared y: invert once, first model on top
+    fig.suptitle(f'Lower is better · reference: {ref_name[len("reference ("):-1]}', x=0.01, ha='left',
+                 fontsize=10, color=MUTED)
+    fig.tight_layout()
+    save(fig, out)
+
+
+def load_key(directory, key):
+    match, rest = key.split('/')
+    with np.load(os.path.join(directory, match, f'{rest}.npz')) as z:
+        return {k: z[k] for k in ('frame_indices', 'joints', 'gt_joints', 'view_ids')}
+
+
+def plot_timeline(eval_dir, preds, key, out, joint=16, view=0):
+    """Top: per-frame MPJPE of each model, hard frames shaded. Bottom: height (camera y, root-relative)
+    of one joint in one camera, models against the reference."""
+    match, rest = key.split('/')
+    rally, player = rest.rsplit('_', 1)
+    pf = np.load(os.path.join(eval_dir, 'per_frame.npz'), allow_pickle=True)
+    sel = (pf['match'] == match) & (pf['rally'] == rally) & (pf['player'].astype(int) == int(player))
+    if not sel.any():
+        raise SystemExit(f'{key} not in {eval_dir}/per_frame.npz')
+    frames, hard = pf['frame'][sel], pf['hard'][sel]
+    t = frames / 50.0
+    used = {}
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 6.5), sharex=True)
+    for ax in (ax1, ax2):
+        for f in t[hard]:
+            ax.axvspan(f - 0.05, f + 0.05, color='#f1f0ec', zorder=0, linewidth=0)
+    for name in preds:
+        ax1.plot(t, pf[f'{name}/mpjpe'][sel], color=color_of(name, used), linewidth=2, label=name)
+    ax1.set_ylabel('MPJPE (mm)', color=TEXT)
+    ax1.set_title(f'{key}  ·  shaded: hard frames', fontsize=11, color=TEXT, loc='left')
+
+    ref_drawn = False
+    for name, directory in preds.items():
+        d = load_key(directory, key)
+        idx = np.searchsorted(d['frame_indices'], frames)
+        if not ref_drawn:
+            ref = root_relative(d['gt_joints'][idx])[:, view, joint, 1] * -1000      # camera y points down
+            ax2.plot(t, ref, color=REF_COLOR, linewidth=2, linestyle='--', label='reference')
+            ref_drawn = True
+        ax2.plot(t, root_relative(d['joints'][idx])[:, view, joint, 1] * -1000, color=color_of(name, used),
+                 linewidth=2, label=name)
+    cam = int(load_key(next(iter(preds.values())), key)['view_ids'][view])
+    ax2.set_ylabel(f'{JOINT_NAMES[joint]} height above pelvis\n(camera {cam}, mm)', color=TEXT)
+    ax2.set_xlabel('time (s)', color=TEXT)
+    for ax in (ax1, ax2):
+        style(ax)
+        ax.grid(axis='y', color=GRID, linewidth=0.8)
+        ax.legend(frameon=False, fontsize=9, ncol=len(preds) + 1, loc='upper right')
+    fig.tight_layout()
+    save(fig, out)
+
+
+def save(fig, out):
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    fig.savefig(out, dpi=200, facecolor='white')
+    plt.close(fig)
+    print(f'saved {out}')
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    s = sub.add_parser('summary')
+    s.add_argument('--eval', required=True, help='eval_badminton.py output directory')
+    s.add_argument('--out', required=True)
+    t = sub.add_parser('timeline')
+    t.add_argument('--eval', required=True)
+    t.add_argument('--pred', nargs='+', required=True, metavar='NAME=DIR')
+    t.add_argument('--key', required=True, help='<match>/<rally>_<player>, e.g. 250111_1/1_01_00_0')
+    t.add_argument('--joint', type=int, default=16, help='H36M joint index (16 = right wrist)')
+    t.add_argument('--view', type=int, default=0, help='camera position within the group')
+    t.add_argument('--out', required=True)
+    args = ap.parse_args(argv)
+    if args.cmd == 'summary':
+        plot_summary(args.eval, args.out)
+    else:
+        preds = dict(p.split('=', 1) for p in args.pred)
+        plot_timeline(args.eval, preds, args.key, args.out, args.joint, args.view)
+
+
+if __name__ == '__main__':
+    main()

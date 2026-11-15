@@ -4,8 +4,8 @@ import torch
 from torch.utils.data import DataLoader
 
 import common
-from lib.dataset.badminton import build_badminton_dataset, view_groups
-from lib.dataset.badminton_sequence import build_badminton_sequence_dataset
+from lib.dataset.badminton import FakeBadmintonDataset, build_badminton_dataset, view_groups
+from lib.dataset.badminton_sequence import BadmintonSequenceDataset, build_badminton_sequence_dataset
 from lib.utils.temporal_utils import fold_time, unfold_time
 
 T, V, B = 8, 5, 2
@@ -141,6 +141,43 @@ class SequenceDatasetTest(unittest.TestCase):
             per_file[fi] = max(per_file.get(fi, -1), ks[-1])
         for fi, ks in self.ds.windows:   # regular grid may stop before the end, cover_tail may not
             self.assertGreaterEqual(per_file[fi], ks[-1])
+
+
+class FrameGapTest(unittest.TestCase):
+    """MODEL.TEMPORAL.FRAME_GAP: windows with the training spacing on denser crops (only frame numbers are used)."""
+
+    def windows(self, stride, frame_gap, cover_tail=False):
+        fake = FakeBadmintonDataset(frames_per_rally=60, stride=stride)
+        ds = BadmintonSequenceDataset(fake, seq_len=T, window_stride=4, cover_tail=cover_tail, frame_gap=frame_gap)
+        return fake, ds
+
+    def frames(self, fake, fi, ks):
+        return [int(fake.files[fi]['frames'][k]) for k in ks]
+
+    def test_zero_is_the_crop_stride(self):
+        _, a = self.windows(stride=5, frame_gap=0)
+        _, b = self.windows(stride=5, frame_gap=5)
+        self.assertGreater(len(a.windows), 0)
+        self.assertEqual(a.windows, b.windows)
+
+    def test_gap_on_stride_one_crops(self):
+        fake, ds = self.windows(stride=1, frame_gap=5)
+        self.assertGreater(len(ds.windows), 0)
+        for fi, ks in ds.windows:
+            f = self.frames(fake, fi, ks)
+            self.assertEqual(len(f), T)
+            self.assertTrue(all(b - a == 5 for a, b in zip(f, f[1:])), f)
+
+    def test_gap_with_cover_tail_reaches_every_frame(self):
+        fake, ds = self.windows(stride=1, frame_gap=5, cover_tail=True)
+        covered = {(fi, k) for fi, ks in ds.windows for k in ks}
+        for fi, meta in enumerate(fake.files):
+            if len(meta['frames']) >= 5 * (T - 1) + 5:   # each of the 5 chains is at least T long
+                self.assertEqual({k for f, k in covered if f == fi}, set(range(len(meta['frames']))), fi)
+
+    def test_gap_must_be_a_multiple_of_the_stride(self):
+        with self.assertRaises(AssertionError):
+            self.windows(stride=5, frame_gap=7)
 
 
 if __name__ == '__main__':

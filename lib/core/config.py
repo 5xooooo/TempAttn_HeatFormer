@@ -172,6 +172,9 @@ cfg.MODEL.TEMPORAL.ATTENTION = True
 cfg.MODEL.TEMPORAL.TRAIN_GCESTIMATOR = False
 cfg.MODEL.TEMPORAL.SEQ_LEN = 16        # frames per window (T)
 cfg.MODEL.TEMPORAL.WINDOW_STRIDE = 8   # step between window starts, in frames of the rally
+# Video frames between consecutive frames of a window; 0 = the stride of the crops. Set it to the
+# training stride (5) when running a temporal model on denser crops (e.g. stride-1 test crops).
+cfg.MODEL.TEMPORAL.FRAME_GAP = 0
 cfg.MODEL.TEMPORAL.DIM = 512           # width of the temporal attention layer
 cfg.MODEL.TEMPORAL.HEADS = 8
 cfg.MODEL.TEMPORAL.MAX_LEN = 64        # longest T the positional encoding supports

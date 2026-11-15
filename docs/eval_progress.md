@@ -58,7 +58,7 @@
 ## 4. 觀察
 
 1. **少 2 支鏡頭的代價**：MPJPE 從 19.6 升到 22.2 mm（+2.6 mm），困難幀 +3.1 mm。
-2. **時序模組目前沒有補回差距**：temporal_v3 比 baseline_v3 多 3.1 mm。在同一批幀、同一組鏡頭上比較後依然成立，跟組員在驗證集上看到的一致（24.41 對 21.01 mm）。
+2. **時序模組目前沒有補回差距**：temporal_v3 比 baseline_v3 多 3.1 mm。在同一批幀、同一組鏡頭上比較後依然成立，跟組員在驗證集上看到的一致（24.41 對 21.01 mm）。這個差距非常穩定：把 214 個 rally／球員檔案分開算，temporal_v3 **每一個都比 baseline_v3 差**（平均 +3.2 mm，對檔案 bootstrap 的 95% 信賴區間 +3.1～+3.3 mm）。
 3. **平滑項有幫助**：smooth_v3 比 temporal_v3 的 MPJPE 少 0.5 mm、Accel Error 少 493，Accel Error 也低於 baseline。但位置準確度仍比 baseline 差。
 4. **view dropout** 在 3 支鏡頭都在時稍差，這是預期的。它的效果要用 `--drop_view` 才看得出來，還沒測。
 5. **簡單後處理比時序模型強**：baseline 加 Gaussian 平滑（σ=0.5），MPJPE 跟 baseline 相近，Accel Error 是所有模型最低。σ=1 就平滑過頭。
@@ -68,6 +68,18 @@
 - σ=0.5 是在測試集上挑的，只能當參考。
 
 ## 5. 時序模型為什麼變差（初步分析）
+
+**兩組的訓練設定不只差在 attention**（`configs/badminton_baseline.yaml`、`configs/badminton_temporal.yaml`）：
+
+| 條件 | baseline_v3 | temporal_v3 |
+|---|---|---|
+| 時序 attention | 無 | 有 |
+| 每步讀的資料 | 隨機 2 幀 | 同一個 rally 的連續 8 幀 |
+| 訓練步數（參數更新次數） | 40,000 | 10,000 |
+| 學習率 ×0.2 | 第 30,000 步 | 第 7,500 步 |
+| 看過的影格總數 | 8 萬 | 8 萬（相同） |
+
+baseline_v3 是照 5 鏡頭 `ft_B_1103_v1` 的設定訓練的，所以 5 鏡頭對 3 鏡頭的比較只差鏡頭數；但它跟 temporal_v3 之間還差了資料形式、步數和學習率。目前的 3.1 mm 分不出來是 attention 造成的，還是訓練設定造成的。
 
 組員訓練紀錄（`outputs/runs/<模型>/log.csv`）裡，驗證集 MPJPE 隨訓練步數的變化：
 
@@ -96,12 +108,20 @@
 
 **限制**：兩邊驗證用的幀不同（baseline 逐幀，時序模型 8 幀一段），這張表只能看趨勢。不過測試集同一批幀上的差距（3.1 mm）跟驗證集最後的差距（3.4 mm）接近，兩邊驗證集的難度應該差不多。
 
-**驗證方式**：讓時序模型訓練到跟 baseline 相同的更新次數（40,000 步）再比較。時序模型約 2 秒一步，40,000 步約 22 小時一個模型，建議先只重訓 `temporal_v3` 或 `smooth_v3` 其中一個驗證推測。這是 B 的工作，由組員決定。
+**驗證方式（建議的順序，B 的工作，由組員決定）**
+1. **餵序列的 baseline（controlled baseline）**：用 `badminton_temporal.yaml` 的設定（`SEQ_LEN 8`、`BATCH_SIZE 1`、10,000 步、第 7,500 步降學習率），只把 `MODEL.TEMPORAL.ATTENTION` 設成 False。`badminton_baseline.yaml` 的 `SEQ_LEN` 註解也提到這種 control run。它跟 temporal_v3 只差 attention：
+   - 它比 temporal_v3 差 → attention 有用，目前輸給 baseline_v3 是訓練設定的問題，再做第 2 步。
+   - 它跟 temporal_v3 差不多或更好 → attention 目前沒幫助，應先檢查 attention 的設計。
+
+   沒有 attention，每步比時序模型快，成本較低。
+2. **時序模型訓練更久**：訓練到跟 baseline_v3 相同的 40,000 次更新。約 2 秒一步，一個模型約 22 小時。
+
+兩者都用同一套評估比較，只要多加一組 `--pred`。
 
 ## 6. 下一步
 
 1. **MAMMA 參考答案**：先跑 1 個 rally 檢查品質，再跑整個測試集（stride 5）；處理 SMPL-X → SMPL → H36M 關節和座標對齊；換成 `--ref mamma` 重新評估。
-2. **驗證「訓練量不足」的推測**：時序模型訓練到 40,000 步後，用同一套評估重新比較（見 §5）。
+2. **釐清時序模型變差的原因**：先跑餵序列的 baseline（只關掉 attention），需要時再把時序模型訓練到 40,000 步，用同一套評估比較（見 §5）。
 3. **Gaussian σ 改在驗證集上選**（`DATASET.SPLIT.VAL_PER_RALLY 0`）。
 4. **進一步分析時序模組**：看 attention 權重、各關節和困難幀的誤差。
 5. **mesh 視覺化**：挑有快速揮拍和跳躍的 rally。

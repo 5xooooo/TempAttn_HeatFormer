@@ -111,8 +111,8 @@
 | smooth_drop_v3 | 26.1 | 18.5 | 3020 |
 | baseline_v3 + Gaussian σ=0.5 | 21.8 | 16.5 | 2298 |
 
-- 時序模型目前比 baseline 差。
-- 訓練曲線顯示，在相同步數下時序模型比較好，但它只訓練了 baseline 四分之一的更新次數，結束時還在進步，**推測是訓練量不足**。
+- 時序模型目前比 baseline 差，而且 214 個 rally／球員檔案**每一個**都較差（平均 +3.2 mm）。
+- baseline_v3 和 temporal_v3 除了 attention，訓練設定也不同（隨機 2 幀 × 40,000 步 對 連續 8 幀 × 10,000 步、學習率下降時間不同）。訓練曲線上，相同步數下時序模型比較好。**可能是訓練設定造成的，還沒證實**，見 `eval_progress.md` §5。
 
 ## 6. MAMMA 調查結果
 
@@ -151,7 +151,7 @@
 | clchen | 原始影片有沒有校正過畸變？畸變參數存在哪裡？（`out_data` 裡只有內外參） |
 | clchen | `1103_smpl` 是怎麼產生的？用了幾支鏡頭？跟 `1026_smpl` 差在哪？ |
 | 組員 | §2 標 \* 的 A／B 狀態是否正確 |
-| 組員 | 是否重訓一個時序模型到 40,000 步，驗證「訓練量不足」的推測 |
+| 組員 | 是否跑「餵序列的 baseline」（`badminton_temporal.yaml` 設定、只把 `ATTENTION` 設成 False），需要時再把時序模型訓練到 40,000 步（`eval_progress.md` §5） |
 | 組員 | drop_view 測試要不要做 |
 | 組員 | Gaussian σ 是否在驗證集上選（要多跑 baseline_v3 的驗證集推論） |
 | 組員 | 可否在 `lib/models/temporal.py` 加一個預設關閉的開關，用來取出 attention 權重 |
@@ -164,7 +164,7 @@
 3. **Gaussian σ 改在驗證集上選**：`results/infer/run_val_baseline_v3.sh`，等組員同意。
 4. **attention 權重視覺化**：等組員同意修改 `temporal.py`。
 5. **mesh 視覺化**：挑有快速揮拍和跳躍的 rally，每一幀推論，只做影片、不算指標。
-6. **時序模型重訓後**：用同一套指令重新評估（見 `eval_progress.md` §7）。
+6. **組員跑完餵序列的 baseline（或重訓時序模型）後**：用同一套指令加一組 `--pred` 重新評估（見 `eval_progress.md` §7）。
 
 ## 9. 注意事項
 

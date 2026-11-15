@@ -61,16 +61,26 @@ def main(argv=None):
         diff = np.nanmax(np.abs(diff)) if np.isfinite(diff).any() else 0.0
         worst[name] = max(worst.get(name, 0.0), float(diff))
 
-    for spec in args.pred:
-        model, directory = spec.split('=', 1)
+    preds = dict(spec.split('=', 1) for spec in args.pred)
+
+    def views_of(directory, match, rally, player):
+        with np.load(os.path.join(directory, match, f'{rally}_{player}.npz')) as z:
+            return list(z['view_ids'])
+
+    for model, directory in preds.items():
         for match, rally, player in keys:
             sel = (pf['match'] == match) & (pf['rally'] == rally) & (pf['player'].astype(int) == player)
             frames = pf['frame'][sel]
+            # cameras shared by every model, in the first model's order (as in eval_badminton.py)
+            all_views = [views_of(d, match, rally, player) for d in preds.values()]
+            shared = [v for v in all_views[0] if all(v in w for w in all_views[1:])]
             with np.load(os.path.join(directory, match, f'{rally}_{player}.npz')) as z:
                 idx = np.searchsorted(z['frame_indices'], frames)
                 assert np.array_equal(z['frame_indices'][idx], frames)
-                joints, gt = z['joints'][idx], z['gt_joints'][idx]
-                saved_mpjpe, saved_pa = z['mpjpe_mm'][idx].mean(1), z['pa_mpjpe_mm'][idx].mean(1)
+                cams = [list(z['view_ids']).index(v) for v in shared]
+                joints, gt = z['joints'][idx][:, cams], z['gt_joints'][idx][:, cams]
+                saved_mpjpe = z['mpjpe_mm'][idx][:, cams].mean(1)
+                saved_pa = z['pa_mpjpe_mm'][idx][:, cams].mean(1)
             record(f'{model}: MPJPE vs infer mpjpe_mm', pf[f'{model}/mpjpe'][sel] - saved_mpjpe)
             record(f'{model}: PA-MPJPE vs infer pa_mpjpe_mm', pf[f'{model}/pa_mpjpe'][sel] - saved_pa)
             a_loop = loop_accel(joints, frames)

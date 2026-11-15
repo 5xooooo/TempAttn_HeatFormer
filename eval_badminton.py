@@ -6,7 +6,8 @@ Evaluate infer_badminton.py outputs of several models against a reference, on th
         --smooth baseline_v3:1.0          # optional: Gaussian-smoothed copy of a model (sigma in samples)
 
 Every model is scored on the frames that all models have (temporal models skip rallies shorter than
-SEQ_LEN, the per-frame baseline does not). Metrics, per frame and averaged over cameras:
+SEQ_LEN, the per-frame baseline does not) and in the cameras that all models use (a 5-view model is
+scored in the 3 cameras of the 3-view models). Metrics, per frame and averaged over cameras:
     MPJPE, PA-MPJPE (mm)         root-relative, as in infer_badminton.py
     Accel (mm/s^2)               mean root-relative joint acceleration of the prediction (jitter)
     Accel Error (mm/s^2)         mean |acceleration of prediction - acceleration of reference|
@@ -70,6 +71,19 @@ def select(p, frames):
     return {k: (v if k == 'view_ids' else v[idx]) for k, v in p.items()}
 
 
+def common_views(sel):
+    """Camera ids used by every model, in the order of the first model (e.g. 3-view [0, 4, 9] vs
+    5-view [0, 2, 4, 7, 9] -> [0, 4, 9])."""
+    first, *rest = (list(s['view_ids']) for s in sel.values())
+    return [v for v in first if all(v in r for r in rest)]
+
+
+def pick_views(p, views):
+    """Restrict one model's arrays (time first, then view) to the given camera ids."""
+    idx = [list(p['view_ids']).index(v) for v in views]
+    return {k: (np.asarray(views) if k == 'view_ids' else v if v.ndim < 2 else v[:, idx]) for k, v in p.items()}
+
+
 def score_key(joints, ref, frames, step):
     """Per-frame metrics of one model on one rally and player, averaged over cameras."""
     return {'mpjpe': M.mpjpe(joints, ref).mean(1),
@@ -112,13 +126,21 @@ def evaluate(preds, ref_source='1103', smooth=(), hard_frac=0.1, fps=M.FPS, log=
     rows = {n: {m: [] for m in METRICS} for n in names}
     info = {'match': [], 'rally': [], 'player': [], 'frame': [], 'score': [], 'ref_accel': []}
     step = None
+    reduced = 0
     for key in keys:
         frames = common_frames({n: preds[n] for n in names}, key)
         if len(frames) == 0:
             continue
         sel = {n: select(preds[n][key], frames) for n in names}
-        views = {tuple(s['view_ids']) for s in sel.values()}
-        assert len(views) == 1, f'{key}: models use different cameras {views}'
+        # Scores are per camera frame, so every model is scored on the cameras all of them use
+        # (a 5-view model is compared with 3-view models in those 3 cameras only).
+        views = common_views(sel)
+        if not views:
+            log(f'{key}: no camera shared by every model, left out')
+            continue
+        if any(len(s['view_ids']) != len(views) for s in sel.values()):
+            reduced += 1
+            sel = {n: pick_views(s, views) for n, s in sel.items()}
         step = step or M.frame_step(frames)
         ref, valid = load_reference(ref_source, sel[names[0]], key)
         frames, ref = frames[valid], ref[valid]
@@ -131,6 +153,8 @@ def evaluate(preds, ref_source='1103', smooth=(), hard_frac=0.1, fps=M.FPS, log=
         for k, v in zip(('match', 'rally', 'player'), key):
             info[k].append(np.full(len(frames), v))
 
+    if reduced:
+        log(f'{reduced} rally/player files scored on the cameras shared by every model only')
     per_frame = {k: np.concatenate(v) for k, v in info.items()}
     for n in names:
         for m in METRICS:

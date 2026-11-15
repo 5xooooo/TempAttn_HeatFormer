@@ -171,6 +171,23 @@ class TestEvaluate(unittest.TestCase):
         self.assertLess(rows[('b+gauss1', 'all')]['accel'], rows[('b', 'all')]['accel'])
         self.assertEqual(rows[('a', 'hard')]['frames'], 2)                # 10 % of 14 frames with accel -> 2
 
+    def test_models_with_different_cameras(self):
+        """A 5-view model is scored only in the cameras of the 3-view model; its extra cameras,
+        even with a huge error, must not change its scores."""
+        key = ('m', '1_01_00', 0)
+        frames = np.arange(0, 60, 5)
+        gt5 = rng.normal(size=(len(frames), 5, 17, 3))                    # cameras 0, 2, 4, 7, 9
+        pred5 = gt5 + 0.01 * rng.normal(size=gt5.shape)
+        pred5[:, [1, 3]] += rng.normal(size=(len(frames), 2, 17, 3))      # cameras 2, 7: very wrong
+        five = {'frame_indices': frames, 'view_ids': np.array([0, 2, 4, 7, 9]), 'gt_joints': gt5, 'joints': pred5}
+        three = {k: (np.array([0, 4, 9]) if k == 'view_ids' else (v if k == 'frame_indices' else v[:, [0, 2, 4]]))
+                 for k, v in five.items()}                                 # same predictions in cameras 0, 4, 9
+        per_frame, summary = eval_badminton.evaluate({'v3': {key: three}, 'v5': {key: five}},
+                                                     log=lambda *_: None)
+        for m in eval_badminton.METRICS:
+            self.assertTrue(np.allclose(per_frame[f'v3/{m}'], per_frame[f'v5/{m}'], equal_nan=True), m)
+        self.assertLess(per_frame['v5/mpjpe'].max(), 30)
+
     def test_main_writes_files(self):
         with tempfile.TemporaryDirectory() as d:
             for name in ('a', 'b'):

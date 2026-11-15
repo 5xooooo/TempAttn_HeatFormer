@@ -128,17 +128,19 @@ def plot_timeline(eval_dir, preds, key, out, joint=16, view=0):
     ax1.set_ylabel('MPJPE (mm)', color=TEXT)
     ax1.set_title(f'{key}  ·  shaded: hard frames', fontsize=11, color=TEXT, loc='left')
 
+    # `view` is a position in the first model's cameras; every model is read in that same camera id
+    cam = int(load_key(next(iter(preds.values())), key)['view_ids'][view])
     ref_drawn = False
     for name, directory in preds.items():
         d = load_key(directory, key)
         idx = np.searchsorted(d['frame_indices'], frames)
+        v = list(d['view_ids']).index(cam)
         if not ref_drawn:
-            ref = root_relative(d['gt_joints'][idx])[:, view, joint, 1] * -1000      # camera y points down
+            ref = root_relative(d['gt_joints'][idx])[:, v, joint, 1] * -1000      # camera y points down
             ax2.plot(t, ref, color=REF_COLOR, linewidth=2, linestyle='--', label='reference')
             ref_drawn = True
-        ax2.plot(t, root_relative(d['joints'][idx])[:, view, joint, 1] * -1000, color=color_of(name, used),
+        ax2.plot(t, root_relative(d['joints'][idx])[:, v, joint, 1] * -1000, color=color_of(name, used),
                  linewidth=2, label=name)
-    cam = int(load_key(next(iter(preds.values())), key)['view_ids'][view])
     ax2.set_ylabel(f'{JOINT_NAMES[joint]} height above pelvis\n(camera {cam}, mm)', color=TEXT)
     ax2.set_xlabel('time (s)', color=TEXT)
     for ax in (ax1, ax2):

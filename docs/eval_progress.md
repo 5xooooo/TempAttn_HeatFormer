@@ -1,0 +1,91 @@
+# 評估（C）進度與初步結果
+
+更新：2026-11-15。評估程式的用法和指標定義見 [evaluation.md](evaluation.md)。
+
+## 1. 進度
+
+| 項目 | 狀態 | 說明 |
+|---|---|---|
+| 測試集推論 | ✅ | 4 個 3 鏡頭模型和 5 鏡頭 `ft_B_1103_v1`，都用 `infer_badminton.py` 和 `crops_1103`（stride 5），格式相同 |
+| 評估程式 | ✅ | MPJPE、PA-MPJPE、Accel、Accel Error、困難幀子集；共同影格、共同鏡頭 |
+| 驗證評估程式 | ✅ | 14 個單元測試；`tools/check_eval.py` 在完整測試集上用逐幀迴圈重算，全部一致 |
+| Gaussian 平滑對照組 | ⚠️ 暫定 | σ 目前在測試集上試 0.5 和 1，正式結果要改在驗證集上選 |
+| 指標圖 | ✅ | `figures/metrics_ref1103.png` |
+| MAMMA 參考答案 | 🔄 | 已調查官方程式碼（[cuevhv/mamma](https://github.com/cuevhv/mamma)），還沒安裝執行 |
+| 重建結果視覺化（mesh） | ⬜ | |
+| attention 權重視覺化 | ⬜ | 需要在 `lib/models/temporal.py` 加一個預設關閉的開關，待討論 |
+
+## 2. 評估設定
+
+- **測試集**：`250111_1`、`250111_2`，107 個 rally × 2 位球員，共 214 個檔案。
+- **參考答案**：暫時用 `1103_smpl`，也就是推論輸出裡的 `gt_joints`。之後換成 MAMMA。
+- **影格**：`crops_1103` 的 stride 5（10 fps，間隔 0.1 秒），跟訓練一致。所有模型都在共同的 24,440 幀上評分。
+- **鏡頭**：誤差是在各鏡頭的座標系裡算的，所以 5 鏡頭模型只在 3 鏡頭那幾支（球員 0：0、4、9；球員 1：1、5、8）上評分。
+- **困難幀**：參考答案動作最快的 10%（2,393 幀），門檻對整個測試集只算一次。
+
+## 3. 初步結果（參考答案：1103_smpl）
+
+![metrics](../figures/metrics_ref1103.png)
+
+**全部幀（24,440 幀）**
+
+| 模型 | MPJPE (mm) | PA-MPJPE (mm) | Accel (mm/s²) | Accel Error (mm/s²) |
+|---|---:|---:|---:|---:|
+| 5view（`ft_B_1103_v1`） | **19.6** | **14.2** | 5622 | 2582 |
+| baseline_v3 | 22.2 | 16.4 | 5756 | 2995 |
+| temporal_v3 | 25.3 | 18.2 | 5996 | 3412 |
+| smooth_v3 | 24.8 | 17.9 | 5553 | 2919 |
+| smooth_drop_v3 | 26.1 | 18.5 | 5563 | 3020 |
+| baseline_v3 + Gaussian σ=0.5 | 21.8 | 16.5 | 4686 | **2298** |
+| baseline_v3 + Gaussian σ=1 | 29.2 | 23.7 | 2882 | 2918 |
+| 參考答案自己的 Accel | | | 5008 | |
+
+**困難幀（2,393 幀）**
+
+| 模型 | MPJPE (mm) | PA-MPJPE (mm) | Accel (mm/s²) | Accel Error (mm/s²) |
+|---|---:|---:|---:|---:|
+| 5view（`ft_B_1103_v1`） | **23.9** | **17.4** | 9041 | 3644 |
+| baseline_v3 | 27.0 | 20.0 | 9151 | 4150 |
+| temporal_v3 | 30.6 | 21.9 | 9492 | 4756 |
+| smooth_v3 | 29.8 | 21.4 | 8855 | 4057 |
+| smooth_drop_v3 | 31.5 | 22.2 | 8862 | 4212 |
+| baseline_v3 + Gaussian σ=0.5 | 27.1 | 20.9 | 7295 | **3338** |
+| baseline_v3 + Gaussian σ=1 | 41.0 | 35.1 | 4042 | 5108 |
+| 參考答案自己的 Accel | | | 8216 | |
+
+都是越低越好，但 Accel 應該接近參考答案自己的 Accel，太低代表平滑過頭。
+
+## 4. 觀察
+
+1. **少 2 支鏡頭的代價**：MPJPE 從 19.6 升到 22.2 mm（+2.6 mm），困難幀 +3.1 mm。
+2. **時序模組目前沒有補回差距**：temporal_v3 比 baseline_v3 多 3.1 mm。在同一批幀、同一組鏡頭上比較後依然成立，跟組員在驗證集上看到的一致（24.41 對 21.01 mm）。
+3. **平滑項有幫助**：smooth_v3 比 temporal_v3 的 MPJPE 少 0.5 mm、Accel Error 少 493，Accel Error 也低於 baseline。但位置準確度仍比 baseline 差。
+4. **view dropout** 在 3 支鏡頭都在時稍差，這是預期的。它的效果要用 `--drop_view` 才看得出來，還沒測。
+5. **簡單後處理比時序模型強**：baseline 加 Gaussian 平滑（σ=0.5），MPJPE 跟 baseline 相近，Accel Error 是所有模型最低。σ=1 就平滑過頭。
+
+**注意**
+- 所有模型都是用 `1103_smpl` 訓練的，用它當參考答案會偏向模型學到的標註風格。MAMMA 做好後要重新確認以上結論。
+- σ=0.5 是在測試集上挑的，只能當參考。
+
+## 5. 下一步
+
+1. **MAMMA 參考答案**：先跑 1 個 rally 檢查品質，再跑整個測試集（stride 5）；處理 SMPL-X → SMPL → H36M 關節和座標對齊；換成 `--ref mamma` 重新評估。
+2. **Gaussian σ 改在驗證集上選**（`DATASET.SPLIT.VAL_PER_RALLY 0`）。
+3. **找出時序模組變差的原因**：看 attention 權重、各關節和困難幀的誤差。
+4. **mesh 視覺化**：挑有快速揮拍和跳躍的 rally。
+
+## 6. 重現
+
+推論結果和評估輸出放在 repo 外：`/train-data-5-hdd/ctchang/final_project/results/`（`infer/<模型>_all/`、`eval/all5/`）。
+
+```bash
+R=/train-data-5-hdd/ctchang/final_project/results
+python eval_badminton.py --ref 1103 --out $R/eval/all5 \
+    --pred 5view=$R/infer/5view_all baseline_v3=$R/infer/baseline_v3_all temporal_v3=$R/infer/temporal_v3_all \
+           smooth_v3=$R/infer/smooth_v3_all smooth_drop_v3=$R/infer/smooth_drop_v3_all \
+    --smooth baseline_v3:0.5 baseline_v3:1
+python tools/check_eval.py --eval $R/eval/all5 --pred <同上的 --pred>
+python tools/plot_results.py summary --eval $R/eval/all5 --out figures/metrics_ref1103.png
+```
+
+5 鏡頭推論的指令：`configs/badminton_baseline.yaml`（預設就是 5 鏡頭）加 `--weights /train-data-5-hdd/chenglin/heatformer_finetune/runs/ft_B_1103_v1/best.pth`。

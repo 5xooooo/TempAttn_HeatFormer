@@ -89,6 +89,66 @@ class TestSmoothingAndHardFrames(unittest.TestCase):
         self.assertTrue(mask[90:100].all() and not mask[-1])
 
 
+def naive_accel(joints, frames, step, fps=M.FPS, root_rel=True, ref=None):
+    """Frame-by-frame loop, written independently of lib/eval: |a| (or |a - a_ref|) per frame and view."""
+    pos = {int(f): i for i, f in enumerate(frames)}
+    dt = step / fps
+    out = np.full(joints.shape[:2], np.nan)
+    for i, f in enumerate(frames):
+        if f - step not in pos or f + step not in pos:
+            continue
+        a, b = pos[f - step], pos[f + step]
+        for v in range(joints.shape[1]):
+            def acc(x):
+                x = x[[a, i, b], v]
+                if root_rel:
+                    x = x - x[:, :1]
+                return (x[0] - 2 * x[1] + x[2]) / dt ** 2
+            d = acc(joints) if ref is None else acc(joints) - acc(ref)
+            out[i, v] = np.mean([np.sqrt((d[j] ** 2).sum()) for j in range(17)]) * 1000
+    return out
+
+
+class TestAgainstNaiveLoops(unittest.TestCase):
+    """Random poses with gaps; the vectorised metrics must equal plain loops."""
+    def setUp(self):
+        self.frames = np.array([0, 5, 10, 15, 20, 35, 40, 45, 55, 60, 65, 70])
+        self.ref = rng.normal(size=(len(self.frames), 3, 17, 3))
+        self.pred = self.ref + 0.05 * rng.normal(size=self.ref.shape)
+
+    def test_accel_and_accel_error(self):
+        for root_rel in (True, False):
+            a = M.accel(self.pred, self.frames, root_rel=root_rel)
+            self.assertTrue(np.allclose(a, naive_accel(self.pred, self.frames, 5, root_rel=root_rel), equal_nan=True))
+        e = M.accel_error(self.pred, self.ref, self.frames)
+        self.assertTrue(np.allclose(e, naive_accel(self.pred, self.frames, 5, ref=self.ref), equal_nan=True))
+        defined = ~np.isnan(e[:, 0])
+        self.assertEqual(defined.tolist(), [False, True, True, True, False, False, True, False,
+                                            False, True, True, False])
+
+    def test_mpjpe_loop(self):
+        n, v = self.ref.shape[:2]
+        loop = np.zeros((n, v))
+        for i in range(n):
+            for k in range(v):
+                p = self.pred[i, k] - self.pred[i, k, 0]
+                r = self.ref[i, k] - self.ref[i, k, 0]
+                loop[i, k] = np.mean([np.linalg.norm(p[j] - r[j]) for j in range(17)]) * 1000
+        self.assertTrue(np.allclose(M.mpjpe(self.pred, self.ref), loop))
+
+    def test_sanity(self):
+        f, ref, pred = self.frames, self.ref, self.pred
+        self.assertTrue(np.allclose(M.nanmean(M.accel_error(ref, ref, f)), 0))       # reference vs itself
+        shift = pred + np.array([3.0, -1.0, 2.0])                                    # global shift
+        self.assertTrue(np.allclose(M.mpjpe(shift, ref), M.mpjpe(pred, ref)))
+        self.assertTrue(np.allclose(M.accel(shift, f), M.accel(pred, f), equal_nan=True))
+        accels = [M.nanmean(M.accel(gaussian_smooth(pred, f, s), f)) for s in (0, 0.5, 1, 2)]
+        self.assertTrue(all(a > b for a, b in zip(accels, accels[1:])), accels)      # more smoothing, less accel
+        self.assertTrue((M.pa_mpjpe(pred, ref) <= M.mpjpe(pred, ref) + 1e-6).all())  # alignment only helps
+        mirrored = ref * np.array([-1.0, 1.0, 1.0])                                  # reflection is not allowed
+        self.assertGreater(M.pa_mpjpe(mirrored, ref).mean(), 1)
+
+
 class TestEvaluate(unittest.TestCase):
     def fake(self, frames, noise):
         n = len(frames)

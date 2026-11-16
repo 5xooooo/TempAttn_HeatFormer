@@ -73,12 +73,13 @@ CUDA_VISIBLE_DEVICES= python -m unittest discover -s tests -p 'test_eval_metrics
 
 `lib/eval/reference.py` 的 `SOURCES` 決定參考答案的來源：
 
-| 來源 | 內容 | 狀態 |
-|---|---|---|
-| `1103` | `1103_smpl` 的 5 鏡頭 SMPL 擬合，也就是推論輸出裡的 `gt_joints` | 暫時使用 |
-| `mamma` | MAMMA 的最佳化重建（SMPL-X），轉成 SMPL 後用同一個 H36M regressor 算關節，再轉到各相機座標系 | 還沒做 |
+| 來源 | 內容 |
+|---|---|
+| `1103` | `1103_smpl`：資料集裡已經跑好的 MAMMA 最佳化重建（已轉成 SMPL），也就是推論輸出裡的 `gt_joints` |
 
-**解讀時要注意**：模型都是在 `1103_smpl` 上 fine-tune 的，用它當參考答案會偏向模型學到的標註風格。MAMMA 的結果出來後要換掉重跑。
+`1103_smpl` 就是簡報裡「跟 optimization 方法比較」的那個重建結果，不需要另外跑 MAMMA。
+
+**解讀時要注意**：模型都是在 `1103_smpl` 上 fine-tune 的，參考答案同時也是訓練標註，評分會偏向模型學到的標註風格。這是實驗設計本身的性質，報告時要說明。
 
 ## 7. 輸出檔案
 

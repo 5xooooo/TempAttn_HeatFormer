@@ -96,7 +96,7 @@ def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--pred', nargs='+', required=True, metavar='NAME=DIR',
                     help='model name and its infer_badminton.py output directory')
-    ap.add_argument('--ref', default='1103', help="reference source: '1103' (for now) or 'mamma'")
+    ap.add_argument('--ref', default='1103', help="reference source: '1103' (1103_smpl, the MAMMA reconstruction)")
     ap.add_argument('--smooth', nargs='*', default=[], metavar='NAME:SIGMA',
                     help='add a Gaussian-smoothed copy of model NAME (sigma in samples; repeat for a sweep)')
     ap.add_argument('--hard_frac', type=float, default=0.1, help='fraction of frames in the hard subset')

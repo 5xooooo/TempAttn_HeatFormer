@@ -4,8 +4,8 @@
 給接手的人和他用的 Claude 讀，讀完應該不用再翻對話紀錄。評估結果和分析見 [eval_progress.md](eval_progress.md)，評估程式的用法見 [evaluation.md](evaluation.md)。
 
 - **專案資料夾**：`/train-data-5-hdd/ctchang/final_project/TempAttn_HeatFormer`
-- **分支**：`eval/c-metrics`，建在組員的 `feat/smooth-dropout`（`50d1128`，PR #7 還沒合併）之上
-- **PR**：還沒開。開的時候 base 要選 `feat/smooth-dropout`，等 PR #7 合併後再改成 `main`；直接對 `main` 開會把組員的改動混進來
+- **分支**：`eval/c-metrics`，建在組員的 `feat/smooth-dropout`（`50d1128`）之上；PR #7 已合併進 `main`
+- **PR**：#8，`eval/c-metrics` → `main`，只含評估（C）的檔案；push 到 `eval/c-metrics` 會自動更新
 - **推論結果和評估輸出**：repo 外的 `/train-data-5-hdd/ctchang/final_project/results/`，不進 git
 
 ---
@@ -13,13 +13,13 @@
 ## 1. 專案目標與分工
 
 研究「只有 3 支鏡頭時，加時序資訊（temporal attention）能不能補回少掉的視角，接近 5 支鏡頭的準確度」。
-三種設定（5 鏡頭 HeatFormer、3 鏡頭、3 鏡頭加時序）都跟 optimization 方法（MAMMA）的重建結果比較。
+三種設定（5 鏡頭 HeatFormer、3 鏡頭、3 鏡頭加時序）都跟 optimization 方法（MAMMA）的重建結果比較。這個重建結果就是資料集的 `1103_smpl`（組員確認），不需要另外跑 MAMMA。
 
 | 部分 | 內容 | 負責 |
 |---|---|---|
 | A | 模型：時序 dataloader、temporal attention | 組員 |
 | B | 訓練與實驗：平滑項、view dropout、ablation | 組員（交接見 `/train-data-5-hdd/chlin/TempAttn_HeatFormer_loss/HANDOFF.md`） |
-| C | 評估與參考答案：評估程式、Gaussian 對照組、MAMMA、視覺化 | 本文件 |
+| C | 評估：評估程式、Gaussian 對照組、視覺化（參考答案用現成的 MAMMA 重建 `1103_smpl`） | 本文件 |
 
 ## 2. 對照原規劃的進度
 
@@ -38,7 +38,7 @@
 | C：測試集推論 | ✅ | 4 個 3 鏡頭模型 + 5 鏡頭，同一支程式、同一份資料 |
 | C：評估程式（MPJPE、PA-MPJPE、Accel、Accel Error、困難幀） | ✅ | 已在完整測試集上交叉驗證 |
 | C：Gaussian 平滑對照組 | ⚠️ | 程式完成；σ 還沒在驗證集上選 |
-| C：MAMMA（SMPL-X 關節對應、座標對齊、品質檢查） | 🔄 | 調查完成，還沒安裝執行（§6） |
+| C：MAMMA（SMPL-X 關節對應、座標對齊、品質檢查） | ✅ 不需要 | `1103_smpl` 就是 MAMMA 的重建結果（已轉成 SMPL），直接當參考答案（§6） |
 | C：視覺化（重建結果、attention 權重） | 🔄 | 指標圖完成；mesh、attention 未做 |
 
 ## 3. 做過的決定
@@ -49,8 +49,7 @@
 | **所有模型在共同的幀和共同的鏡頭上評分** | 時序模型會跳過短 rally；誤差是在各鏡頭座標系裡算的，5 鏡頭只在 3 鏡頭那幾支（0、4、9 / 1、5、8）上評分 |
 | **5 鏡頭用同一支 `infer_badminton.py` 重跑** | 先前的 `results_1103` 是每一幀、世界座標、只存 SMPL 參數、沒有幀號，對不上 3 鏡頭的結果 |
 | **5 鏡頭 baseline 用有 finetune 的 `ft_B_1103_v1`** | 3 鏡頭模型也都有 finetune，比較時只能差在鏡頭數；組員確認 5 視角原版就是這個 finetune |
-| **參考答案暫用 `1103_smpl`，最終用 MAMMA** | MAMMA 還沒做好；`1103_smpl` 是訓練標註，會偏向模型，只能當暫時的答案和程式驗證用 |
-| **MAMMA 由 ctchang 負責，不 fine-tune，不放進 git** | MAMMA 是 optimization 方法，直接用官方權重 |
+| **參考答案用 `1103_smpl`（MAMMA 重建）** | 組員確認資料集的 `1103_smpl` 就是 MAMMA 跑好的結果，不需要自己重跑。它同時也是訓練標註，評分會偏向模型，報告時要說明 |
 | **驗證集推論（選 σ）先取消** | 會跟主要推論搶 GPU；σ 的選法待組員確認後再跑 |
 | **drop_view 測試先不做** | 簡報的核心比較用不到；要約 18 GPU 小時。只有要證明 view dropout 有用時才需要 |
 | **困難幀 = 參考答案加速度最高的 10%** | 加速度含骨盆移動，跳躍、跨步也算；門檻對整個測試集只算一次 |
@@ -69,7 +68,7 @@
 | 資料 | 路徑 |
 |---|---|
 | 裁切影像（stride 5，訓練和推論用） | `/train-data-5-hdd/chenglin/heatformer_finetune/crops_1103` |
-| SMPL 標註（目前的參考答案） | `/train-data-5-hdd/clchen/badminton_dataset/1103_smpl` |
+| MAMMA 重建（SMPL，訓練標註和參考答案） | `/train-data-5-hdd/clchen/badminton_dataset/1103_smpl` |
 | 原始影片（每個 rally 每支鏡頭一個檔，1920×1200、50 fps） | `/train-data-5-hdd/clchen/badminton_dataset/raw/video/<match>/<rally>_<cam>.mp4` |
 | 相機內外參（每幀） | `/train-data-5-hdd/clchen/badminton_dataset/0922_fullres/train/out_data/<match>/<rally>/<player>.npz` 的 `intrinsics`、`extrinsics` |
 | 先前的 5 鏡頭結果（每一幀、世界座標） | `/train-data-5-hdd/chenglin/heatformer_finetune/results_1103/` |
@@ -114,42 +113,17 @@
 - 時序模型目前比 baseline 差，而且 214 個 rally／球員檔案**每一個**都較差（平均 +3.2 mm）。
 - baseline_v3 和 temporal_v3 除了 attention，訓練設定也不同（隨機 2 幀 × 40,000 步 對 連續 8 幀 × 10,000 步、學習率下降時間不同）。訓練曲線上，相同步數下時序模型比較好。**可能是訓練設定造成的，還沒證實**，見 `eval_progress.md` §5。
 
-## 6. MAMMA 調查結果
+## 6. MAMMA
 
-- **官方程式碼**：[cuevhv/mamma](https://github.com/cuevhv/mamma)（CVPR 2026），2026-06 公開推論和訓練程式；限非商業學術研究使用。
-- **流程**：讀影片 → SAM + YOLO 切人 → 2D 關鍵點 → 多視角 SMPL-X 最佳化 → 視覺化。
-- **需要下載的**：
-  - MAMMA 權重：要在 mamma.is.tue.mpg.de 註冊帳號。
-  - SMPL-X locked-head 模型：要在 smpl-x.is.tue.mpg.de 註冊帳號。
-  - YOLO 和 SAM 2.1：公開下載。
-- **環境**：Python 3.11、CUDA 12.4（驅動支援）；伺服器上沒有 conda/micromamba，要另外裝；硬碟剩約 281 GB。
-- **輸入**：
-  - 每支鏡頭一段影片，或一個影像資料夾。
-  - 相機校正檔（YAML／JSON，含內參、外參、畸變）。
-  - `--expected_subjects 2` 指定人數。
-- **沒寫在文件裡、要讀程式碼確認的**：SMPL-X 輸出的檔名和格式、座標系、GPU 記憶體需求。
-- **速度**：官方只說 4 鏡頭、30 幀約 5 分鐘。我們 10 支鏡頭、stride 5 約 1.2 萬幀，估計 35–70 GPU 小時；先跑 1 個 rally 實測再決定。
-- **本機現有的不能用**：
-  - `/train-data-5-hdd/yian/Multi_SMPL_0706`：別的研究，只用了 MAMMA 的資料集。
-  - `/train-data-5-hdd/mengxuan/DART/data/smplx_lockedhead_20230207`：別人帳號下載的 SMPL-X 模型。
-- **SMPL-X → SMPL 轉換檔**：`smplx2smpl_deftrafo_setup.pkl`，已在伺服器上。
+**不需要自己跑。** 組員確認資料集的 `1103_smpl` 就是 MAMMA 跑好的重建結果（已轉成 SMPL）。推論輸出裡的 `gt_joints` 就是它，評估用 `--ref 1103`。
 
-**工作項目**：
-1. 註冊帳號。
-2. 建環境，放在 repo 外，例如 `/train-data-5-hdd/ctchang/MAMMA`。
-3. 轉換相機校正和影片格式。
-4. 先跑 1 個 rally：量速度和硬碟用量。
-5. 跑整個測試集（stride 5）。
-6. SMPL-X → SMPL → H36M 17 關節，轉到各相機座標，對應球員 0／1，對齊幀號。
-7. 品質檢查：投影回影像，並跟 `1103_smpl` 比較。
-8. 在 `lib/eval/reference.py` 實作 `mamma`，用 `--ref mamma` 重跑評估。
+先前曾調查過官方程式碼（[cuevhv/mamma](https://github.com/cuevhv/mamma)，CVPR 2026）：需要註冊 MAMMA 和 SMPL-X 帳號、Python 3.11 + CUDA 12.4，10 支鏡頭估計 35–70 GPU 小時。只有之後要用不同設定重跑 MAMMA 時才需要參考。
 
 ## 7. 待確認事項
 
 | 問誰 | 問題 |
 |---|---|
-| clchen | 原始影片有沒有校正過畸變？畸變參數存在哪裡？（`out_data` 裡只有內外參） |
-| clchen | `1103_smpl` 是怎麼產生的？用了幾支鏡頭？跟 `1026_smpl` 差在哪？ |
+| 組員 | `1103_smpl`（MAMMA）是用幾支鏡頭跑的？跟 `1026_smpl` 差在哪？ |
 | 組員 | §2 標 \* 的 A／B 狀態是否正確 |
 | 組員 | 是否跑「餵序列的 baseline」（`badminton_temporal.yaml` 設定、只把 `ATTENTION` 設成 False），需要時再把時序模型訓練到 40,000 步（`eval_progress.md` §5） |
 | 組員 | drop_view 測試要不要做 |
@@ -159,12 +133,11 @@
 
 ## 8. 下一步（依優先順序）
 
-1. **push `eval/c-metrics`**，讓組員看到評估程式和結果。
-2. **MAMMA**（§6），先註冊帳號、問 clchen 畸變參數。
-3. **Gaussian σ 改在驗證集上選**：`results/infer/run_val_baseline_v3.sh`，等組員同意。
-4. **attention 權重視覺化**：等組員同意修改 `temporal.py`。
-5. **mesh 視覺化**：挑有快速揮拍和跳躍的 rally，每一幀推論，只做影片、不算指標。
-6. **組員跑完餵序列的 baseline（或重訓時序模型）後**：用同一套指令加一組 `--pred` 重新評估（見 `eval_progress.md` §7）。
+1. **PR #8**：等組員 review 後合併。
+2. **Gaussian σ 改在驗證集上選**：`results/infer/run_val_baseline_v3.sh`，等組員同意。
+3. **attention 權重視覺化**：等組員同意修改 `temporal.py`。
+4. **mesh 視覺化**：挑有快速揮拍和跳躍的 rally，每一幀推論，只做影片、不算指標。
+5. **組員跑完餵序列的 baseline（或重訓時序模型）後**：用同一套指令加一組 `--pred` 重新評估（見 `eval_progress.md` §7）。
 
 ## 9. 注意事項
 

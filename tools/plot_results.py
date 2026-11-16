@@ -34,6 +34,7 @@ MODEL_COLORS = {'5view': PALETTE[0], 'baseline_v3': PALETTE[1], 'temporal_v3': P
                 'smooth_v3': PALETTE[3], 'smooth_drop_v3': PALETTE[4]}
 METRICS = [('mpjpe', 'MPJPE (mm)'), ('pa_mpjpe', 'PA-MPJPE (mm)'),
            ('accel', 'Accel (mm/s²)'), ('accel_err', 'Accel Error (mm/s²)')]
+REF_LABELS = {'1103': 'MAMMA reconstruction (1103_smpl)'}
 JOINT_NAMES = ['pelvis', 'r_hip', 'r_knee', 'r_ankle', 'l_hip', 'l_knee', 'l_ankle', 'spine', 'thorax',
                'neck', 'head', 'l_shoulder', 'l_elbow', 'l_wrist', 'r_shoulder', 'r_elbow', 'r_wrist']
 
@@ -95,8 +96,11 @@ def plot_summary(eval_dir, out):
         n_frames = by[models[0]]['frames']
         axes[si, 0].set_ylabel(f'{subset_title}\n({n_frames} frames)', fontsize=10, color=TEXT)
     axes[0, 0].invert_yaxis()                       # shared y: invert once, first model on top
-    fig.suptitle(f'Lower is better · reference: {ref_name[len("reference ("):-1]}', x=0.01, ha='left',
-                 fontsize=10, color=MUTED)
+    ref = ref_name[len("reference ("):-1]
+    ref = REF_LABELS.get(ref, ref)
+    fig.suptitle(f'MPJPE, PA-MPJPE, Accel Error: lower is better · Accel: closer to the reference '
+                 f'(dashed line) is better, lower means over-smoothed · reference: {ref}',
+                 x=0.01, ha='left', fontsize=10, color=MUTED)
     fig.tight_layout()
     save(fig, out)
 

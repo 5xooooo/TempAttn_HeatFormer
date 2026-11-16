@@ -20,6 +20,11 @@ One file per rally and player:
         mpjpe_mm, pa_mpjpe_mm (N,V)   root-relative errors of the final iteration
 Paths come from the config or from environment variables (see the yaml). Frames whose rally is
 shorter than SEQ_LEN get no output in sequence mode; the baseline covers every frame.
+
+--drop_view P: test with one camera missing. The camera at position P of each camera group
+(e.g. P=1 with VIEW_GROUPS [[0,4,9],[1,5,8]] removes cameras 4 and 5) is left out of every frame
+before the model, fuser included; view_ids and the per-view outputs then have V-1 entries.
+Run P = 0 .. V-1 into separate --out directories to cover every missing camera.
 """
 import argparse
 import os
@@ -41,6 +46,7 @@ from lib.models.build import build_heatformer  # noqa: E402
 from lib.utils.eval_utils import batch_compute_similarity_transform_torch  # noqa: E402
 from lib.utils.temporal_utils import fold_time, unfold_time  # noqa: E402
 from lib.utils.utils import move_dict_to_device  # noqa: E402
+from lib.utils.view_dropout import drop_position, select_views  # noqa: E402
 
 SAVE_KEYS = {'pose': 'pose_rot6d', 'pose_mat': 'pose_rotmat', 'betas': 'betas', 'cam': 'cam',
              'regress_joints': 'joints', 'verts': 'verts', 'transl': 'transl'}
@@ -75,9 +81,10 @@ def finalize(results, views):
 
 
 @torch.no_grad()
-def infer_frames(model, dataset, device, batch=2, log=print):
+def infer_frames(model, dataset, device, batch=2, log=print, drop_view=None):
     """Original (per-frame) HeatFormer over a BadmintonDataset; returns {(match, rally, player): result dict}.
-    The fuser cannot take a single frame, so an odd tail is run as a batch of 3."""
+    The fuser cannot take a single frame, so an odd tail is run as a batch of 3.
+    drop_view: position of a camera to leave out of every frame (None = all cameras)."""
     model.eval()
     starts = list(range(0, len(dataset), batch))
     if len(dataset) - starts[-1] == 1 and len(starts) > 1:
@@ -88,21 +95,25 @@ def infer_frames(model, dataset, device, batch=2, log=print):
         rows = dataset.samples[a:b]
         target = stack_time([dataset.get(fi, k) for fi, k in rows])     # (n, V, ...)
         move_dict_to_device(target, device)
+        keep = None if drop_view is None else drop_position(target['inp'].shape[1], drop_view)
+        if keep is not None:
+            target = select_views(target, keep)
         n, V = target['inp'].shape[:2]
         preds = model(target)[-1]
         out = frame_outputs(preds, target, n, V)
         for i, (fi, k) in enumerate(rows):
             meta = dataset.files[fi]
             key = (meta['match'], meta['rally'], int(meta['player']))
-            views[key] = meta['use_views']
+            views[key] = meta['use_views'] if keep is None else [meta['use_views'][i] for i in keep]
             results.setdefault(key, {})[int(meta['frames'][k])] = {kk: v[i] for kk, v in out.items()}
         log(f'  batch {bi + 1}/{len(bounds)}  {key[0]}/{key[1]}_{key[2]}  frame {int(meta["frames"][k])}')
     return finalize(results, views)
 
 
 @torch.no_grad()
-def infer_dataset(model, dataset, device, log=print):
-    """Run every window of a BadmintonSequenceDataset; returns {(match, rally, player): result dict}."""
+def infer_dataset(model, dataset, device, log=print, drop_view=None):
+    """Run every window of a BadmintonSequenceDataset; returns {(match, rally, player): result dict}.
+    drop_view: position of a camera to leave out of every frame (None = all cameras)."""
     model.eval()
     T = dataset.seq_len
     centre = (T - 1) / 2
@@ -111,11 +122,16 @@ def infer_dataset(model, dataset, device, log=print):
         target = dataset[wi]
         meta = target.pop('meta')
         key = (meta['match'], meta['rally'], meta['player'])
-        views[key] = meta['view_ids'].tolist()
+        view_ids = meta['view_ids'].tolist()
         target = {k: ({kk: vv[None] for kk, vv in v.items()} if isinstance(v, dict) else v[None])
                   for k, v in target.items()}                                   # add the batch axis
         move_dict_to_device(target, device)
         target, _ = fold_time(target)                                           # (T, V, ...)
+        if drop_view is not None:
+            keep = drop_position(target['inp'].shape[1], drop_view)
+            target = select_views(target, keep)
+            view_ids = [view_ids[i] for i in keep]
+        views[key] = view_ids
         V = target['inp'].shape[1]
         preds = model(target, seq_len=T)[-1]
         out = frame_outputs(preds, target, T, V)
@@ -202,6 +218,8 @@ def main():
                                       'checkpoint, e.g. trained temporal / decoder weights')
     ap.add_argument('--out', default=os.path.join(REPO, 'outputs', 'infer'))
     ap.add_argument('--batch', type=int, default=2, help='frames per forward for the per-frame baseline')
+    ap.add_argument('--drop_view', type=int, help='test with one camera missing: its position in the camera group '
+                                                  '(0 .. NUM_VIEWS-1), removed from every frame')
     ap.add_argument('opts', nargs='*', help='config overrides, e.g. MODEL.TEMPORAL.SEQ_LEN 16')
     args = ap.parse_args()
 
@@ -215,18 +233,21 @@ def main():
 
     rallies = args.rallies or pick_rallies(cfg, args.split, args.max_rallies)
     print(f'rallies: {rallies}')
+    if args.drop_view is not None:
+        assert cfg.MODEL.TEMPORAL.ENABLE, '--drop_view needs HeatFormerTemporal (MODEL.TEMPORAL.ENABLE: True)'
+        print(f'camera at position {args.drop_view} of each group left out', flush=True)
     if cfg.DEVICE == 'cuda':
         torch.cuda.reset_peak_memory_stats()
     t0 = time.time()
     if use_sequences(cfg):
         dataset = build_badminton_sequence_dataset(cfg, args.split, rallies=rallies, cover_tail=True)
         assert len(dataset) > 0, 'no window: rallies missing from this split or shorter than SEQ_LEN'
-        final = infer_dataset(model, dataset, cfg.DEVICE)
+        final = infer_dataset(model, dataset, cfg.DEVICE, drop_view=args.drop_view)
         unit = f'window of {dataset.seq_len} frames'
     else:
         dataset = build_badminton_dataset(cfg, args.split, rallies=rallies)
         assert len(dataset) > 1, 'need at least 2 frames'
-        final = infer_frames(model, dataset, cfg.DEVICE, batch=args.batch)
+        final = infer_frames(model, dataset, cfg.DEVICE, batch=args.batch, drop_view=args.drop_view)
         unit = f'batch of {args.batch} frames'
     if cfg.DEVICE == 'cuda':
         torch.cuda.synchronize()

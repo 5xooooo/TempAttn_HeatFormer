@@ -17,6 +17,10 @@ What it does
   MODEL.VIT.HM_PRETRAINED is set) are frozen and kept in eval mode.
 - Loss: the same sum as lib/core/trainer.py (3D, 2D, global orient, body pose, beta, heatmap, verts);
   the adversarial term is left out (LOSS.ADVERSARIAL is 0 in the badminton configs).
+- LOSS.SMOOTH > 0 (sequence batches, T >= 3): + L1 between predicted and ground-truth acceleration of
+  the root-relative 3D joints (final iteration, every view), see smooth_loss.
+- TRAIN.VIEW_DROPOUT.PROB > 0: with that probability a training batch loses TRAIN.VIEW_DROPOUT.NUM
+  random cameras for all its frames, before the fuser (lib/utils/view_dropout.py). Validation keeps all.
 - Counts steps, not epochs. Validates every --val_every steps on at most --val_max samples of the
   val split, writes outputs/runs/<name>/{log.csv, last.pth, best.pth}. Checkpoints hold only the
   trained tensors under 'model' (load them with infer_badminton.py --weights).
@@ -44,6 +48,7 @@ from lib.models.build import build_heatformer  # noqa: E402
 from lib.utils.eval_utils import batch_compute_similarity_transform_torch  # noqa: E402
 from lib.utils.temporal_utils import fold_time  # noqa: E402
 from lib.utils.utils import move_dict_to_device  # noqa: E402
+from lib.utils.view_dropout import n_views, sample_dropout, select_views  # noqa: E402
 
 FROZEN = ('fuser', 'img_backbone', 'GCEstimator')
 
@@ -71,17 +76,46 @@ def trainable_parameters(model):
     return [(n, p) for n, p in model.named_parameters() if not n.startswith(skip)]
 
 
-def forward(model, cfg, target):
-    """Move to the device, fold the time axis if needed, run the model. Returns (preds_all, target)."""
+def forward(model, cfg, target, rng=None):
+    """Move to the device, fold the time axis if needed, (training: view dropout,) run the model.
+
+    rng: numpy Generator for TRAIN.VIEW_DROPOUT; None (validation) = never drop cameras.
+    Returns (preds_all, target, T) with T = 1 for single-frame batches.
+    """
     move_dict_to_device(target, cfg.DEVICE)
+    T = 1
     if use_sequences(cfg):
         target, T = fold_time(target)
-        return model(target, seq_len=T), target
-    return model(target), target
+    if rng is not None:
+        vd = cfg.TRAIN.VIEW_DROPOUT
+        keep = sample_dropout(n_views(target), vd.PROB, vd.NUM, rng)
+        if keep is not None:
+            target = select_views(target, keep)
+    preds_all = model(target, seq_len=T) if use_sequences(cfg) else model(target)
+    return preds_all, target, T
 
 
-def compute_loss(model, cfg, preds_all, target):
-    """Same composition as lib/core/trainer.py (without the adversarial term)."""
+def smooth_loss(preds, target, T):
+    """L1 between predicted and ground-truth acceleration of the root-relative 3D joints.
+
+    Acceleration = second difference over consecutive frames of a window, x[t+1] - 2 x[t] + x[t-1],
+    in metres per frame step squared. Comparing with the ground-truth acceleration (instead of pushing
+    the predicted acceleration to 0) keeps real fast motion such as a smash, and only penalises jitter.
+    preds rows are ordered (b t v) and target['c_3d'] is (B*T, V, 17, 3).
+    """
+    V = target['c_3d'].shape[1]
+    pj = preds['regress_joints'].reshape(-1, T, V, 17, 3)
+    gj = target['c_3d'].reshape(-1, T, V, 17, 3)
+    pj, gj = pj - pj[..., :1, :], gj - gj[..., :1, :]
+
+    def accel(x):
+        return x[:, 2:] - 2 * x[:, 1:-1] + x[:, :-2]
+
+    return (accel(pj) - accel(gj)).abs().mean()
+
+
+def compute_loss(model, cfg, preds_all, target, T=1):
+    """Same composition as lib/core/trainer.py (without the adversarial term), plus LOSS.SMOOTH."""
     d = model.calculate_loss(preds_all, target)
     parts = {k[5:]: v for k, v in d.items() if k in ('loss_reg', 'loss_2d', 'loss_global_orient', 'loss_body_pose', 'loss_beta')}
     if cfg.LOSS.HEATMAP:
@@ -91,6 +125,8 @@ def compute_loss(model, cfg, preds_all, target):
         parts['verts'] = d['loss_verts']
     if cfg.LOSS.NORMAL_VECTOR > 0:
         parts['normal'] = d['loss_nv']
+    if cfg.LOSS.SMOOTH > 0 and T >= 3:
+        parts['smooth'] = cfg.LOSS.SMOOTH * smooth_loss(preds_all[-1], target, T)
     return sum(parts.values()), {k: float(v) for k, v in parts.items()}
 
 
@@ -100,7 +136,7 @@ def validate(model, cfg, loader):
     model.eval()
     sums, n = torch.zeros(3, dtype=torch.float64), 0
     for target in loader:
-        preds_all, target = forward(model, cfg, target)
+        preds_all, target, _ = forward(model, cfg, target)
         preds = preds_all[-1]
         pj = preds['regress_joints']
         gj = target['c_3d'].reshape(-1, 17, 3)
@@ -155,8 +191,13 @@ def main():
         args.val_every = cfg.TRAIN.VAL_EVERY
     if cfg.DEVICE == 'cuda':
         print(f'GPU {select_gpu(args.gpu)}', flush=True)
+    if cfg.TRAIN.VIEW_DROPOUT.PROB > 0:
+        assert cfg.MODEL.TEMPORAL.ENABLE, 'TRAIN.VIEW_DROPOUT needs HeatFormerTemporal (MODEL.TEMPORAL.ENABLE: True)'
+    if cfg.LOSS.SMOOTH > 0 and not use_sequences(cfg):
+        print('note: LOSS.SMOOTH is ignored for single-frame batches (needs MODEL.TEMPORAL.SEQ_LEN >= 3)', flush=True)
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
+    rng = np.random.default_rng(args.seed)   # view dropout
     out_dir = os.path.join(args.out_root, args.name)
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, 'config.yaml'), 'w') as f:
@@ -208,8 +249,8 @@ def main():
     step, running, t0 = 0, {}, time.time()
     while step < args.max_steps:
         for target in train_loader:
-            preds_all, target = forward(model, cfg, target)
-            loss, parts = compute_loss(model, cfg, preds_all, target)
+            preds_all, target, T = forward(model, cfg, target, rng)
+            loss, parts = compute_loss(model, cfg, preds_all, target, T)
             if not torch.isfinite(loss):
                 raise RuntimeError(f'non-finite loss at step {step + 1}: {parts}')
             optimizer.zero_grad()

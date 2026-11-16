@@ -18,7 +18,8 @@ class HeatFormerTemporal(HeatFormerEncoderDecoder):
       1. xc = self.temporal(xc, seq_len) right before decpose_smpl / decshape_smpl,
          with one temporal module shared by all iterations;
       2. the number of views is read from the input instead of cfg.DATASET.NUM_VIEWS
-         (the fuser is still built for cfg.DATASET.NUM_VIEWS, so the two must match);
+         (the fuser's camera count is set from the input as well, see set_fuser_views, so a
+         batch may have fewer cameras than cfg.DATASET.NUM_VIEWS: view dropout, --drop_view);
          the frozen modules stay in eval mode during training and are called on a few
          frames at a time (MODEL.TEMPORAL.FUSER_CHUNK / IMAGE_CHUNK) to bound peak memory;
       3. cfg.MODEL.TEMPORAL.ALIGN = 'pgt' places the SMPL estimate with the fuser's
@@ -78,6 +79,18 @@ class HeatFormerTemporal(HeatFormerEncoderDecoder):
             return self.fuse_encoder(heatmap)
         return self.run_frozen(self.fuse_encoder, heatmap)
 
+    def set_fuser_views(self, n_view):
+        """Tell the fuser how many cameras the batch has.
+
+        The fuser stores the camera count it was built with (cfg.DATASET.NUM_VIEWS) and uses it to
+        split its (batch*view) rows; it has no weights that depend on it. View dropout and the
+        missing-camera test feed fewer cameras, so the count is set from the input on every call.
+        """
+        assert n_view >= 2, 'the fuser triangulates: at least 2 cameras are needed'
+        for m in self.fuser.modules():
+            if hasattr(m, 'nview'):
+                m.nview = n_view
+
     def run_fuser(self, target):
         """self.fuser(target), a few frames at a time.
 
@@ -85,6 +98,7 @@ class HeatFormerTemporal(HeatFormerEncoderDecoder):
         whole sequence does not fit in one call. The fuser is frozen and in eval mode, hence
         the result is the same as one call on the full batch.
         """
+        self.set_fuser_views(target['inp'].shape[1])
         n = target['inp'].shape[0]
         chunk = self.fuser_chunk
         if chunk <= 0 or n <= chunk:

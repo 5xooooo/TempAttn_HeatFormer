@@ -10,7 +10,7 @@
 | 評估程式 | ✅ | MPJPE、PA-MPJPE、Accel、Accel Error、困難幀子集；共同影格、共同鏡頭 |
 | 驗證評估程式 | ✅ | 16 個單元測試；`tools/check_eval.py` 在完整測試集上用逐幀迴圈重算，全部一致 |
 | Gaussian 平滑對照組 | ⚠️ 暫定 | σ 目前在測試集上試 0.5 和 1，正式結果要改在驗證集上選 |
-| 指標圖 | ✅ | `figures/metrics_ref1103.png` |
+| 圖 | ✅ | 指標：`figures/metrics_ref1103.png`；訓練曲線：`figures/val_curves.png` |
 | MAMMA 參考答案 | ✅ | 不需要另外跑：資料集的 `1103_smpl` 就是 MAMMA 的重建結果（組員確認） |
 | 重建結果視覺化（mesh） | ⬜ | |
 | attention 權重視覺化 | ⬜ | 需要在 `lib/models/temporal.py` 加一個預設關閉的開關，待討論 |
@@ -133,15 +133,19 @@ MPJPE、PA-MPJPE、Accel Error 越低越好；Accel 越接近參考答案自己�
 | 10,000 | 27.6 | 24.6（結束） | 24.4（結束） |
 | 40,000 | 21.0（結束） | — | — |
 
+![validation curves](../figures/val_curves.png)
+
 - `control_v3` 和 `temporal_v3` 用同一批驗證幀，曲線幾乎重疊；第 5,000 步時 temporal_v3 還較差（28.7 對 28.3）。
 - **更正**：先前用「相同更新次數下時序模型領先 baseline」推測時序模組有用。`control_v3` 沒有 attention 也同樣領先，所以那個領先大多來自每步看 8 幀，不是 attention。（`baseline_v3` 的驗證幀不同，只能看趨勢。）
 - 序列訓練為什麼較弱（更新次數少、或 8 幀彼此相似），目前的實驗還分不出來。
+
+**還能不能繼續訓練**：可以。8 幀訓練的四個模型到第 10,000 步都還在下降（最後 1,000 步：control_v5 −0.35、control_v3 −0.14、temporal_v3 −0.20、smooth_v3 −0.25 mm），沒有看到驗證誤差回升。大部分進步發生在降學習率前後，之後變慢，所以延長時要**從頭訓練並把降學習率延後**（例如 20,000 步、第 15,000 步降；訓練程式不支援續訓），而且 control 和時序模型要一起延長才能比較。曲線間的差距一直很小，不能預期延長後 attention 的優勢會變大。
 
 ## 6. 下一步
 
 1. **分開平滑項和 attention**：訓練「連續 8 幀 + 平滑項、不開 attention」，跟 smooth_v3 比（B 的工作，由組員決定）。
 2. **多個隨機種子**：確認 attention 的 0.4 mm 是否超過訓練變動。
-3. **改善序列訓練設定**：例如每步多段序列，或更多步數。
+3. **改善序列訓練設定**：例如每步多段序列，或延長到 20,000 步（見 §5，control 和時序模型一起延長）。
 4. **Gaussian σ 改在驗證集上選**（`DATASET.SPLIT.VAL_PER_RALLY 0`）。
 5. **進一步分析時序模組**：attention 權重、各關節的誤差；drop_view 測試。
 6. **mesh 視覺化**：挑有快速揮拍和跳躍的 rally。
@@ -159,6 +163,9 @@ python tools/check_eval.py --eval $R/eval/all7 --pred $P
 python tools/compare_models.py --eval $R/eval/all7 --pair temporal_v3:control_v3 smooth_v3:control_v3 \
     smooth_drop_v3:control_v3 control_v3:control_v5 control_v3:baseline_v3 control_v5:5view      # §4 的成對比較
 python tools/plot_results.py summary --eval $R/eval/all7 --out figures/metrics_ref1103.png
+python tools/plot_results.py curves --runs /train-data-5-hdd/chlin/TempAttn_HeatFormer_loss/outputs/runs \
+    --models baseline_v3 control_v5 control_v3 temporal_v3 smooth_v3 \
+    --zoom control_v5 control_v3 temporal_v3 smooth_v3 --out figures/val_curves.png
 ```
 
 Gaussian 對照組：在 `eval_badminton.py` 加 `--smooth baseline_v3:0.5 baseline_v3:1`（先前的輸出在 `eval/all5/`）。

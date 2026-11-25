@@ -8,6 +8,10 @@ Figures for the evaluation (static PNG, for slides and the report).
     python tools/plot_results.py timeline --eval <eval dir> --pred baseline_v3=<dir> temporal_v3=<dir> \
         --key 250111_1/1_01_00_0 --out figures/timeline_1_01_00_0.png
 
+    # validation MPJPE during training (log.csv and config.yaml of each training run)
+    python tools/plot_results.py curves --runs <outputs/runs> --models baseline_v3 control_v5 control_v3 \\
+        temporal_v3 smooth_v3 --zoom control_v5 control_v3 temporal_v3 smooth_v3 --out figures/val_curves.png
+
 Colours follow the model, never its rank: each model name keeps the same colour in every figure
 (MODEL_COLORS; unknown names take the next free slot of PALETTE).
 """
@@ -156,6 +160,62 @@ def plot_timeline(eval_dir, preds, key, out, joint=16, view=0):
     save(fig, out)
 
 
+def read_val(run_dir):
+    """(steps, validation MPJPE in mm) from a training run's log.csv, without the untrained step 0."""
+    steps, vals = [], []
+    with open(os.path.join(run_dir, 'log.csv')) as f:
+        for line in f:
+            p = line.strip().split(',')
+            if p[0] == 'val' and int(p[1]) > 0:
+                steps.append(int(p[1]))
+                vals.append(float(dict(x.split('=') for x in p[2:])['mpjpe_mm']))
+    return np.array(steps), np.array(vals)
+
+
+def plot_curves(runs, models, zoom, out):
+    """Left: validation MPJPE of every model over training. Right: the models in `zoom`, second half of their
+    training. Dotted lines: learning-rate drops (TRAIN.LR_STEPS of each run)."""
+    import yaml
+    fig, axes = plt.subplots(1, 2 if zoom else 1, figsize=(17 if zoom else 10.5, 6.4), squeeze=False,
+                             gridspec_kw={'width_ratios': [1.5, 1]} if zoom else None)
+    used = {}
+    for ax, names in zip(axes[0], (models, zoom)):
+        drops, ends = set(), []
+        for name in names:
+            steps, vals = read_val(os.path.join(runs, name))
+            with open(os.path.join(runs, name, 'config.yaml')) as f:
+                cfg = yaml.safe_load(f)
+            drops.update(cfg['TRAIN']['LR_STEPS'])
+            keep = steps >= (steps[-1] / 2 if ax is not axes[0, 0] else 0)
+            ax.plot(steps[keep] / 1000, vals[keep], color=color_of(name, used), linewidth=2.2, marker='o',
+                    markersize=5, linestyle='--' if name.startswith('control') else '-',
+                    label=f"{name} ({cfg['DATASET']['NUM_VIEWS']} cams)")
+            if ax is not axes[0, 0] or name not in zoom:        # final values, once per model
+                ends.append((vals[-1], steps[-1] / 1000))
+        gap, last = 0.035 * np.ptp(ax.get_ylim()), -np.inf
+        for v, x in sorted(ends):                               # lift labels that would overlap
+            last = max(v, last + gap)
+            ax.annotate(f'{v:.1f}', (x, last), xytext=(7, 0), textcoords='offset points', va='center',
+                        fontsize=10, color=TEXT)
+        lo, hi = ax.get_xlim()
+        for d in drops:
+            ax.axvline(d / 1000, color=MUTED, linestyle=':', linewidth=1.4, zorder=0)
+        ax.set_xlim(lo, hi + (hi - lo) * 0.04)
+        style(ax)
+        ax.grid(axis='y', color=GRID, linewidth=0.8)
+        ax.set_xlabel('training updates (×1000)', color=TEXT)
+        ax.set_ylabel('validation MPJPE (mm)', color=TEXT)
+    axes[0, 0].set_title('Full training', fontsize=11, color=TEXT, loc='left')
+    axes[0, 0].legend(frameon=False, fontsize=10, loc='upper right')
+    if zoom:
+        axes[0, 1].set_title('Second half of training', fontsize=11, color=TEXT, loc='left')
+    fig.suptitle('Lower is better · dotted: learning-rate drop · dashed: attention off, trained on 8-frame windows · '
+                 'baseline_v3 is validated on different frames, 5-camera runs average 5 cameras: read the trend',
+                 x=0.01, ha='left', fontsize=10, color=MUTED)
+    fig.tight_layout()
+    save(fig, out)
+
+
 def save(fig, out):
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     fig.savefig(out, dpi=200, facecolor='white')
@@ -176,8 +236,15 @@ def main(argv=None):
     t.add_argument('--joint', type=int, default=16, help='H36M joint index (16 = right wrist)')
     t.add_argument('--view', type=int, default=0, help='camera position within the group')
     t.add_argument('--out', required=True)
+    c = sub.add_parser('curves')
+    c.add_argument('--runs', required=True, help='directory with one folder per training run')
+    c.add_argument('--models', nargs='+', required=True, help='run folder names')
+    c.add_argument('--zoom', nargs='*', default=[], help='runs to repeat in a close-up of their second half')
+    c.add_argument('--out', required=True)
     args = ap.parse_args(argv)
-    if args.cmd == 'summary':
+    if args.cmd == 'curves':
+        plot_curves(args.runs, args.models, args.zoom, args.out)
+    elif args.cmd == 'summary':
         plot_summary(args.eval, args.out)
     else:
         preds = dict(p.split('=', 1) for p in args.pred)

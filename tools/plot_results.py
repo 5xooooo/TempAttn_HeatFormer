@@ -31,7 +31,8 @@ PALETTE = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6
 REF_COLOR = '#52514e'          # reference: neutral ink, not a series colour
 TEXT, MUTED, GRID = '#0b0b0b', '#52514e', '#e4e3df'
 MODEL_COLORS = {'5view': PALETTE[0], 'baseline_v3': PALETTE[1], 'temporal_v3': PALETTE[2],
-                'smooth_v3': PALETTE[3], 'smooth_drop_v3': PALETTE[4]}
+                'smooth_v3': PALETTE[3], 'smooth_drop_v3': PALETTE[4],
+                'control_v3': PALETTE[5], 'control_v5': PALETTE[6]}
 METRICS = [('mpjpe', 'MPJPE (mm)'), ('pa_mpjpe', 'PA-MPJPE (mm)'),
            ('accel', 'Accel (mm/s²)'), ('accel_err', 'Accel Error (mm/s²)')]
 REF_LABELS = {'1103': 'MAMMA reconstruction (1103_smpl)'}

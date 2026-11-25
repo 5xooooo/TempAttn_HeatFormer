@@ -15,6 +15,7 @@ from lib.eval import metrics as M  # noqa: E402
 from lib.eval.hard_frames import hard_mask, hard_threshold  # noqa: E402
 from lib.eval.smoothing import gaussian_smooth  # noqa: E402
 from lib.utils.eval_utils import compute_similarity_transform  # noqa: E402
+from tools.compare_models import paired  # noqa: E402
 
 rng = np.random.default_rng(0)
 
@@ -147,6 +148,24 @@ class TestAgainstNaiveLoops(unittest.TestCase):
         self.assertTrue((M.pa_mpjpe(pred, ref) <= M.mpjpe(pred, ref) + 1e-6).all())  # alignment only helps
         mirrored = ref * np.array([-1.0, 1.0, 1.0])                                  # reflection is not allowed
         self.assertGreater(M.pa_mpjpe(mirrored, ref).mean(), 1)
+
+
+class TestPairedComparison(unittest.TestCase):
+    def test_files_weigh_equally_and_nan_is_ignored(self):
+        diff = np.array([-1.0, -1.0, -1.0, np.nan, 2.0])                   # file 0: -1 (3 frames), file 1: +2 (1 frame)
+        r = paired(diff, np.array([0, 0, 0, 1, 1]), np.ones(5, bool))
+        self.assertAlmostEqual(r['frames'], -0.25)
+        self.assertAlmostEqual(r['files'], 0.5)
+        self.assertEqual((r['better'], r['n_files']), (0.5, 2))
+        self.assertLessEqual(r['lo'], r['files'])
+        self.assertGreaterEqual(r['hi'], r['files'])
+
+    def test_mask_drops_whole_files(self):
+        diff = np.array([-1.0, -1.0, 5.0])
+        r = paired(diff, np.array([0, 0, 1]), np.array([True, True, False]))
+        self.assertEqual((r['files'], r['n_files'], r['better']), (-1.0, 1, 1.0))
+        with self.assertRaises(ValueError):
+            paired(np.full(2, np.nan), np.array([0, 1]), np.ones(2, bool))
 
 
 class TestEvaluate(unittest.TestCase):

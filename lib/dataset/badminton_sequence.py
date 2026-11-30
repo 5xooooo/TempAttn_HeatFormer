@@ -1,5 +1,5 @@
 """
-Sequence dataset: one sample = T consecutive frames of one rally (one player, V cameras).
+Sequence dataset: one sample = T evenly spaced frames of one rally (one player, V cameras).
 
 Wraps a per-frame dataset (lib/dataset/badminton.py). Every tensor of the per-frame
 target gets a leading time axis, (T, V, ...), nested dicts included, plus
@@ -26,7 +26,8 @@ def stack_time(items):
 
 
 class BadmintonSequenceDataset(Dataset):
-    def __init__(self, frame_dataset, seq_len=16, window_stride=8, cover_tail=False, max_per_rally=0):
+    def __init__(self, frame_dataset, seq_len=16, window_stride=8, cover_tail=False, max_per_rally=0,
+                 frame_gap=0):
         """
         frame_dataset: BadmintonDataset / FakeBadmintonDataset. All T frames use the same views in the
                        same order. Box jitter, when the frame dataset has it on, is drawn per frame.
@@ -35,6 +36,10 @@ class BadmintonSequenceDataset(Dataset):
         window_stride: step between the starts of two windows of the same rally, counted in kept frames
         cover_tail: add one more window aligned to the end of each run so that no frame is left out
                     (for inference; training keeps the regular grid only)
+        frame_gap: video frames between two consecutive frames of a window; 0 = the stride the crops
+                   were built with (every kept frame). Must be a multiple of that stride. With crops of
+                   stride 1 and frame_gap 5, the frames of a rally form 5 interleaved chains
+                   (frame % 5), each windowed on its own, so every frame still gets a window.
 
         Windows never cross a rally, and never cross a gap inside a rally: the frames kept for a
         rally are first cut into runs with a constant frame step, and windows are taken inside
@@ -51,17 +56,23 @@ class BadmintonSequenceDataset(Dataset):
         for fi, ks in rows.items():
             first = len(self.windows)
             meta = frame_dataset.files[fi]
-            step = int(meta['stride'])
-            run = [ks[0]]
-            for k in ks[1:] + [None]:
-                if k is not None and meta['frames'][k] - meta['frames'][run[-1]] == step:
-                    run.append(k)
-                    continue
-                starts = list(range(0, len(run) - seq_len + 1, window_stride))
-                if cover_tail and starts and starts[-1] + seq_len < len(run):
-                    starts.append(len(run) - seq_len)
-                self.windows += [(fi, run[s:s + seq_len]) for s in starts]
-                run = [k]
+            step = int(frame_gap) or int(meta['stride'])
+            assert step % int(meta['stride']) == 0, \
+                f"FRAME_GAP {step} is not a multiple of the crop stride {meta['stride']}"
+            chains = {}   # frame % step -> rows; a single chain when step == stride
+            for k in ks:
+                chains.setdefault(int(meta['frames'][k]) % step, []).append(k)
+            for chain in chains.values():
+                run = [chain[0]]
+                for k in chain[1:] + [None]:
+                    if k is not None and meta['frames'][k] - meta['frames'][run[-1]] == step:
+                        run.append(k)
+                        continue
+                    starts = list(range(0, len(run) - seq_len + 1, window_stride))
+                    if cover_tail and starts and starts[-1] + seq_len < len(run):
+                        starts.append(len(run) - seq_len)
+                    self.windows += [(fi, run[s:s + seq_len]) for s in starts]
+                    run = [k]
             n = len(self.windows) - first
             if max_per_rally and n > max_per_rally:
                 pick = ((np.arange(max_per_rally) + 0.5) * n / max_per_rally).astype(int)   # evenly spaced, centred
@@ -103,6 +114,7 @@ def build_badminton_sequence_dataset(cfg, split, rallies=None, seq_len=None, win
         window_stride=window_stride or tcfg.WINDOW_STRIDE,
         cover_tail=cover_tail,
         max_per_rally=per_rally,
+        frame_gap=tcfg.FRAME_GAP,
     )
 
 

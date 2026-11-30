@@ -93,6 +93,7 @@ python tools/check_against_finetune.py --gpu 0 --run /train-data-5-hdd/chenglin/
 | `ATTENTION` | baseline False / temporal True | ablation 的開關。False 時跳過 attention 層，其餘完全相同 |
 | `SEQ_LEN` | baseline 1 / temporal 8 | 1 = 單幀。單張 3090 訓練：8 → 16.9 GB、10 → 20.0 GB、≥ 11 OOM。訓練和推論可以不同，推論可用 16。用偶數 |
 | `WINDOW_STRIDE` | 4 | 視窗起點間隔，只影響資料量 |
+| `FRAME_GAP` | 0 | 視窗內相鄰兩幀相隔的影片幀數。0 = 照 crop 的 stride。在 stride 1 的 crop 上跑 temporal 模型時設成 5，和訓練的 0.1 秒間隔相同 |
 | `DIM` / `HEADS` / `MAX_LEN` | 512 / 8 / 64 | 改了之後舊的 temporal 權重不能載入 |
 | `ALIGN` | `'pgt'` | `'pgt'` 用三角測量的根關節，不需要 GT。`'gt'` 用 GT 根關節，推論時也會用到 GT，只適合重現官方訓練設定。所有要互相比較的實驗必須用同一個 |
 | `TRAIN_GCESTIMATOR` | True | GCEstimator 負責全身朝向。False 會凍結它 |
@@ -156,6 +157,17 @@ python train_badminton.py --cfg configs/badminton_baseline.yaml --name control_v
     MODEL.TEMPORAL.SEQ_LEN 8 TRAIN.BATCH_SIZE 1 TRAIN.MAX_STEPS 10000 TRAIN.VAL_EVERY 1000 \
     TRAIN.LR_STEPS "[7500]" DATASET.SPLIT.VAL_PER_RALLY 1
 ```
+
+**逐幀推論（test 全部幀）。** `crops_1103` 是每 5 幀取 1 幀（50fps 下 0.1 秒），適合比準確度。要算抖動、加速度這類逐幀指標時，用 stride 1 的 test crop：`/train-data-5-hdd/chenglin/heatformer_finetune/crops_1103_test_s1`（只有 test 的 2 場比賽、107 條 rally）。指令前面把 `BADMINTON_CROPS_ROOT` 指到這個目錄，temporal 模型另外加 `MODEL.TEMPORAL.FRAME_GAP 5`：
+
+```bash
+BADMINTON_CROPS_ROOT=/train-data-5-hdd/chenglin/heatformer_finetune/crops_1103_test_s1 \
+python infer_badminton.py --cfg configs/badminton_temporal.yaml --split test --max_rallies 0 \
+    --weights outputs/runs/temporal_v5/best.pth --out outputs/infer_s1/temporal_v5 --gpu 0 \
+    MODEL.TEMPORAL.FRAME_GAP 5
+```
+
+這樣一條 rally 的幀會依「幀號 mod 5」分成 5 條互相交錯的序列，各自切視窗，每一幀都有預測。baseline 是單幀模型，不需要 `FRAME_GAP`。
 
 正式跑之前先用 `--max_steps 200 --val_every 100 --val_max 20` 看 loss 與速度。
 

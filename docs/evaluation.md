@@ -99,4 +99,5 @@ CUDA_VISIBLE_DEVICES= python -m unittest discover -s tests -p 'test_eval_metrics
 | `lib/eval/hard_frames.py` | 困難幀子集 |
 | `lib/eval/reference.py` | 參考答案來源 |
 | `tools/plot_results.py` | 圖表 |
+| `tools/compare_models.py` | 兩兩比較模型：逐檔案的差距、信賴區間、較好的檔案比例 |
 | `tests/test_eval_metrics.py` | 用已知答案的例子驗證以上程式 |

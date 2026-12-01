@@ -8,6 +8,10 @@ Figures for the evaluation (static PNG, for slides and the report).
     python tools/plot_results.py timeline --eval <eval dir> --pred baseline_v3=<dir> temporal_v3=<dir> \
         --key 250111_1/1_01_00_0 --out figures/timeline_1_01_00_0.png
 
+    # validation MPJPE during training (log.csv and config.yaml of each training run)
+    python tools/plot_results.py curves --runs <outputs/runs> --models baseline_v3 control_v5 control_v3 \\
+        temporal_v3 smooth_v3 --zoom control_v5 control_v3 temporal_v3 smooth_v3 --out figures/val_curves.png
+
 Colours follow the model, never its rank: each model name keeps the same colour in every figure
 (MODEL_COLORS; unknown names take the next free slot of PALETTE).
 """
@@ -30,10 +34,17 @@ from lib.eval.metrics import root_relative  # noqa: E402
 PALETTE = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948']
 REF_COLOR = '#52514e'          # reference: neutral ink, not a series colour
 TEXT, MUTED, GRID = '#0b0b0b', '#52514e', '#e4e3df'
+# With more models than hues, a colour stands for a role, and a figure never shows two models with one colour:
+# 5 cams: blue / purple; 3 cams without smoothness: orange / green; attention only: teal;
+# smoothness only: red; attention + smoothness: yellow; its x10 attention learning rate: pink.
 MODEL_COLORS = {'5view': PALETTE[0], 'baseline_v3': PALETTE[1], 'temporal_v3': PALETTE[2],
-                'smooth_v3': PALETTE[3], 'smooth_drop_v3': PALETTE[4]}
+                'smooth_v3': PALETTE[3], 'smooth_drop_v3': PALETTE[4],
+                'control_v3': PALETTE[5], 'control_v5': PALETTE[6], 'control_smooth_v3': PALETTE[7],
+                'initb_smooth_v3': PALETTE[7], 'initb_temporal_smooth_v3': PALETTE[3],
+                'initb_temporal_lr10_v3': PALETTE[4], 'initb_smooth20_v3': PALETTE[5]}
 METRICS = [('mpjpe', 'MPJPE (mm)'), ('pa_mpjpe', 'PA-MPJPE (mm)'),
            ('accel', 'Accel (mm/s²)'), ('accel_err', 'Accel Error (mm/s²)')]
+REF_LABELS = {'1103': 'MAMMA reconstruction (1103_smpl)'}
 JOINT_NAMES = ['pelvis', 'r_hip', 'r_knee', 'r_ankle', 'l_hip', 'l_knee', 'l_ankle', 'spine', 'thorax',
                'neck', 'head', 'l_shoulder', 'l_elbow', 'l_wrist', 'r_shoulder', 'r_elbow', 'r_wrist']
 
@@ -63,9 +74,13 @@ def read_summary(eval_dir):
     return rows
 
 
-def plot_summary(eval_dir, out):
+def plot_summary(eval_dir, out, models=None, fig_title=None):
     rows = read_summary(eval_dir)
-    models = [r['model'] for r in rows if r['subset'] == 'all' and not r['model'].startswith('reference')]
+    available = [r['model'] for r in rows if r['subset'] == 'all' and not r['model'].startswith('reference')]
+    missing = [m for m in models or [] if m not in available]
+    if missing:
+        raise SystemExit(f'not in {eval_dir}/summary.csv: {missing}')
+    models = models or available
     ref_name = next(r['model'] for r in rows if r['model'].startswith('reference'))
     subsets = [('all', 'All frames'), ('hard', 'Hard frames')]
     used = {}
@@ -95,8 +110,11 @@ def plot_summary(eval_dir, out):
         n_frames = by[models[0]]['frames']
         axes[si, 0].set_ylabel(f'{subset_title}\n({n_frames} frames)', fontsize=10, color=TEXT)
     axes[0, 0].invert_yaxis()                       # shared y: invert once, first model on top
-    fig.suptitle(f'Lower is better · reference: {ref_name[len("reference ("):-1]}', x=0.01, ha='left',
-                 fontsize=10, color=MUTED)
+    ref = ref_name[len("reference ("):-1]
+    ref = REF_LABELS.get(ref, ref)
+    note = (f'MPJPE, PA-MPJPE, Accel Error: lower is better · Accel: closer to the reference '
+            f'(dashed line) is better, lower means over-smoothed · reference: {ref}')
+    fig.suptitle(f'{fig_title}\n{note}' if fig_title else note, x=0.01, ha='left', fontsize=10, color=MUTED)
     fig.tight_layout()
     save(fig, out)
 
@@ -151,6 +169,75 @@ def plot_timeline(eval_dir, preds, key, out, joint=16, view=0):
     save(fig, out)
 
 
+def read_val(run_dir, with_start=False):
+    """(steps, validation MPJPE in mm) from a training run's log.csv; step 0 (before training) only if asked."""
+    steps, vals = [], []
+    with open(os.path.join(run_dir, 'log.csv')) as f:
+        for line in f:
+            p = line.strip().split(',')
+            if p[0] == 'val' and (int(p[1]) > 0 or with_start):
+                steps.append(int(p[1]))
+                vals.append(float(dict(x.split('=') for x in p[2:])['mpjpe_mm']))
+    return np.array(steps), np.array(vals)
+
+
+def plot_curves(runs, models, zoom, out, fig_title=None, start_label=None):
+    """Left: validation MPJPE of every model over training. Right: the models in `zoom`, second half of their
+    training. Dotted lines: learning-rate drops (TRAIN.LR_STEPS of each run). Dashed: attention off.
+    start_label: also draw the validation MPJPE at step 0 of the first model (runs that share an initialisation)."""
+    import yaml
+    fig, axes = plt.subplots(1, 2 if zoom else 1, figsize=(17 if zoom else 10.5, 6.4), squeeze=False,
+                             gridspec_kw={'width_ratios': [1.5, 1]} if zoom else None)
+    used, views, start = {}, set(), None
+    if start_label:
+        steps0, vals0 = read_val(os.path.join(runs, models[0]), with_start=True)
+        start = vals0[0] if steps0[0] == 0 else None
+    for ax, names in zip(axes[0], (models, zoom)):
+        drops, ends = set(), []
+        for name in names:
+            steps, vals = read_val(os.path.join(runs, name))
+            with open(os.path.join(runs, name, 'config.yaml')) as f:
+                cfg = yaml.safe_load(f)
+            drops.update(cfg['TRAIN']['LR_STEPS'])
+            views.add(cfg['DATASET']['NUM_VIEWS'])
+            keep = steps >= (steps[-1] / 2 if ax is not axes[0, 0] else 0)
+            ax.plot(steps[keep] / 1000, vals[keep], color=color_of(name, used), linewidth=2.2, marker='o',
+                    markersize=5, linestyle='-' if cfg['MODEL']['TEMPORAL']['ATTENTION'] else '--',
+                    label=f"{name} ({cfg['DATASET']['NUM_VIEWS']} cams)")
+            if ax is not axes[0, 0] or name not in zoom:        # final values, once per model
+                ends.append((vals[-1], steps[-1] / 1000))
+        gap, last = 0.035 * np.ptp(ax.get_ylim()), -np.inf
+        for v, x in sorted(ends):                               # lift labels that would overlap
+            last = max(v, last + gap)
+            ax.annotate(f'{v:.1f}', (x, last), xytext=(7, 0), textcoords='offset points', va='center',
+                        fontsize=10, color=TEXT)
+        if start is not None:
+            ax.axhline(start, color=MUTED, linestyle='-.', linewidth=1.4, zorder=0)
+            ax.text(0.01, start, f' {start_label}: {start:.1f}', transform=ax.get_yaxis_transform(), va='bottom',
+                    fontsize=10, color=MUTED)
+        lo, hi = ax.get_xlim()
+        for d in drops:
+            ax.axvline(d / 1000, color=MUTED, linestyle=':', linewidth=1.4, zorder=0)
+        ax.set_xlim(lo, hi + (hi - lo) * 0.04)
+        style(ax)
+        ax.grid(axis='y', color=GRID, linewidth=0.8)
+        ax.set_xlabel('training updates (×1000)', color=TEXT)
+        ax.set_ylabel('validation MPJPE (mm)', color=TEXT)
+    axes[0, 0].set_title('Full training', fontsize=11, color=TEXT, loc='left')
+    axes[0, 0].legend(frameon=False, fontsize=10, loc='upper right')
+    if zoom:
+        axes[0, 1].set_title('Second half of training', fontsize=11, color=TEXT, loc='left')
+    note = ['Lower is better', 'dotted: learning-rate drop', 'dashed: attention off']
+    if 'baseline_v3' in models:
+        note.append('baseline_v3 is validated on single frames, the others on 8-frame windows')
+    if len(views) > 1:
+        note.append('5-camera runs average 5 cameras, 3-camera runs 3')
+    note = ' · '.join(note)
+    fig.suptitle(f'{fig_title}\n{note}' if fig_title else note, x=0.01, ha='left', fontsize=10, color=MUTED)
+    fig.tight_layout()
+    save(fig, out)
+
+
 def save(fig, out):
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     fig.savefig(out, dpi=200, facecolor='white')
@@ -163,6 +250,8 @@ def main(argv=None):
     sub = ap.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('summary')
     s.add_argument('--eval', required=True, help='eval_badminton.py output directory')
+    s.add_argument('--models', nargs='+', help='models to show, in this order (default: all)')
+    s.add_argument('--title', help='figure title')
     s.add_argument('--out', required=True)
     t = sub.add_parser('timeline')
     t.add_argument('--eval', required=True)
@@ -171,9 +260,18 @@ def main(argv=None):
     t.add_argument('--joint', type=int, default=16, help='H36M joint index (16 = right wrist)')
     t.add_argument('--view', type=int, default=0, help='camera position within the group')
     t.add_argument('--out', required=True)
+    c = sub.add_parser('curves')
+    c.add_argument('--runs', required=True, help='directory with one folder per training run')
+    c.add_argument('--models', nargs='+', required=True, help='run folder names')
+    c.add_argument('--zoom', nargs='*', default=[], help='runs to repeat in a close-up of their second half')
+    c.add_argument('--title', help='figure title')
+    c.add_argument('--start', metavar='LABEL', help='draw the step-0 validation of the first run, labelled LABEL')
+    c.add_argument('--out', required=True)
     args = ap.parse_args(argv)
-    if args.cmd == 'summary':
-        plot_summary(args.eval, args.out)
+    if args.cmd == 'curves':
+        plot_curves(args.runs, args.models, args.zoom, args.out, args.title, args.start)
+    elif args.cmd == 'summary':
+        plot_summary(args.eval, args.out, args.models, args.title)
     else:
         preds = dict(p.split('=', 1) for p in args.pred)
         plot_timeline(args.eval, preds, args.key, args.out, args.joint, args.view)

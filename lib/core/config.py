@@ -130,6 +130,7 @@ cfg.TRAIN.LR_STEPS = []   # steps at which the learning rate is multiplied by LR
 cfg.TRAIN.OPTIM = 'Adam'
 cfg.TRAIN.LR = 0.00001
 cfg.TRAIN.WD = 0.0
+cfg.TRAIN.TEMPORAL_LR_MULT = 1.0   # learning rate of the temporal attention layer = LR x this
 cfg.TRAIN.DISC_LR = 0.00001
 cfg.TRAIN.DISC_WD = 0.0
 # View dropout (train_badminton.py, training batches only): with probability PROB a batch loses NUM

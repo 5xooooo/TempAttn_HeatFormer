@@ -179,6 +179,8 @@ def main():
     ap.add_argument('--log_every', type=int, default=20)
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--seed', type=int, default=0)
+    ap.add_argument('--init_weights', help='start from a train_badminton.py checkpoint (e.g. outputs/runs/baseline_v3/best.pth) '
+                    'instead of the official weights alone; tensors it lacks, such as the attention layer, keep their initial values')
     ap.add_argument('--out_root', default=os.path.join(REPO, 'outputs', 'runs'))
     ap.add_argument('opts', nargs='*', help='config overrides, e.g. MODEL.TEMPORAL.SEQ_LEN 10 TRAIN.LR 2e-5')
     args = ap.parse_args()
@@ -206,13 +208,25 @@ def main():
         json.dump(vars(args), f, indent=2)
 
     model = build_heatformer(cfg)
+    if args.init_weights:
+        state = torch.load(args.init_weights, map_location='cpu')
+        state = state.get('model', state)
+        res = model.load_state_dict(state, strict=False)
+        assert not res.unexpected_keys, f'unexpected keys in {args.init_weights}: {res.unexpected_keys[:10]}'
+        print(f'init: loaded {len(state)} tensors from {args.init_weights}', flush=True)
     set_train_mode(model)
     named = trainable_parameters(model)
     params = [p for _, p in named]
     print(f'model {type(model).__name__}  attention {cfg.MODEL.TEMPORAL.ENABLE and cfg.MODEL.TEMPORAL.ATTENTION}  '
           f'align {cfg.MODEL.TEMPORAL.ALIGN if cfg.MODEL.TEMPORAL.ENABLE else "gt"}  trainable {sum(p.numel() for p in params):,} / '
           f'{sum(p.numel() for p in model.parameters()):,} parameters  frozen: {frozen_modules(model)}', flush=True)
-    optimizer = torch.optim.Adam(params, lr=cfg.TRAIN.LR, weight_decay=cfg.TRAIN.WD)
+    mult = cfg.TRAIN.TEMPORAL_LR_MULT
+    groups = [{'params': [p for n, p in named if not n.startswith('temporal.')], 'lr': cfg.TRAIN.LR},
+              {'params': [p for n, p in named if n.startswith('temporal.')], 'lr': cfg.TRAIN.LR * mult}]
+    groups = [g for g in groups if g['params']]
+    if mult != 1.0:
+        print(f'temporal attention lr x{mult}: {sum(p.numel() for p in groups[-1]["params"]):,} parameters', flush=True)
+    optimizer = torch.optim.Adam(groups, lr=cfg.TRAIN.LR, weight_decay=cfg.TRAIN.WD)
     scheduler = torch.optim.lr_scheduler.MultiStepLR(optimizer, milestones=list(cfg.TRAIN.LR_STEPS),
                                                      gamma=cfg.TRAIN.LR_FACTOR)
 

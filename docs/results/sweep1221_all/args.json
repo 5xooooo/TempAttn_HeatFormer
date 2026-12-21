@@ -1,0 +1,40 @@
+{
+  "pred": [
+    "5view=/train-data-5-hdd/ctchang/final_project/results/infer/5view_all",
+    "baseline_v3=/train-data-5-hdd/ctchang/final_project/results/infer/baseline_v3_all",
+    "control_v5=/train-data-5-hdd/ctchang/final_project/results/infer/control_v5_all",
+    "control_v3=/train-data-5-hdd/ctchang/final_project/results/infer/control_v3_all",
+    "temporal_v3=/train-data-5-hdd/ctchang/final_project/results/infer/temporal_v3_all",
+    "smooth_v3=/train-data-5-hdd/ctchang/final_project/results/infer/smooth_v3_all",
+    "smooth_drop_v3=/train-data-5-hdd/ctchang/final_project/results/infer/smooth_drop_v3_all",
+    "control_smooth_v3=/train-data-5-hdd/ctchang/final_project/results/infer/control_smooth_v3_all",
+    "initb_smooth_v3=/train-data-5-hdd/ctchang/final_project/results/infer/initb_smooth_v3_all",
+    "initb_temporal_smooth_v3=/train-data-5-hdd/ctchang/final_project/results/infer/initb_temporal_smooth_v3_all",
+    "initb_temporal_lr10_v3=/train-data-5-hdd/ctchang/final_project/results/infer/initb_temporal_lr10_v3_all",
+    "initb_smooth20_v3=/train-data-5-hdd/ctchang/final_project/results/infer/initb_smooth20_v3_last_all",
+    "smooth_v3_s1=outputs/infer/smooth_v3_s1_all",
+    "smooth_T4_v3=outputs/infer/smooth_T4_v3_all",
+    "smooth_gap2_v3=outputs/infer/smooth_gap2_v3_all",
+    "smooth_T4_gap2_v3=outputs/infer/smooth_T4_gap2_v3_all",
+    "control_smooth_gap2_v3=/train-data1/chenglin/TempAttn_infer/control_smooth_gap2_v3_all",
+    "control_smooth_T4_v3=/train-data1/chenglin/TempAttn_infer/control_smooth_T4_v3_all",
+    "control_smooth_T4_gap2_v3=/train-data1/chenglin/TempAttn_infer/control_smooth_T4_gap2_v3_all",
+    "smooth_T16_v3=/train-data1/chenglin/TempAttn_infer/smooth_T16_v3_all",
+    "smooth_T4_10k_v3=/train-data1/chenglin/TempAttn_infer/smooth_T4_10k_v3_all",
+    "smooth_gap2_sm5_v3=/train-data1/chenglin/TempAttn_infer/smooth_gap2_sm5_v3_all",
+    "smooth_T4_gap4_v3=/train-data1/chenglin/TempAttn_infer/smooth_T4_gap4_v3_all",
+    "temporal_T2_gap2_40k_v3=/train-data1/chenglin/TempAttn_infer/temporal_T2_gap2_40k_v3_all",
+    "baseline_v3_extend=/train-data1/chenglin/TempAttn_infer/baseline_v3_extend_all",
+    "smooth_T4_gap2_extend=/train-data1/chenglin/TempAttn_infer/smooth_T4_gap2_extend_all",
+    "smooth_T4_gap4_extend=/train-data1/chenglin/TempAttn_infer/smooth_T4_gap4_extend_all"
+  ],
+  "ref": "1103",
+  "smooth": [
+    "baseline_v3:0.5",
+    "baseline_v3:1",
+    "baseline_v3_extend:0.5"
+  ],
+  "hard_frac": 0.1,
+  "fps": 50,
+  "out": "outputs/eval/sweep1221_all"
+}

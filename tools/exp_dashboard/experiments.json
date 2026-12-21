@@ -1,0 +1,880 @@
+{
+  "groups": [
+    "A",
+    "新：視窗",
+    "延長訓練",
+    "ablation（0.4 s）",
+    "舊設定",
+    "交換測試",
+    "後處理",
+    "B（附錄）"
+  ],
+  "evals": [
+    {
+      "name": "sweep1221_all（29 個模型，含延長訓練）",
+      "dir": "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/eval/sweep1221_all"
+    },
+    {
+      "name": "sweep1221_gap8（188 個檔案：0.8 s 視窗放得下的 rally）",
+      "dir": "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/eval/sweep1221_gap8"
+    },
+    {
+      "name": "sweep1220_all（26 個模型，含第三輪）",
+      "dir": "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/eval/sweep1220_all"
+    },
+    {
+      "name": "sweep1219_all（22 個模型，視窗 sweep 全部）",
+      "dir": "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/eval/sweep1219_all"
+    },
+    {
+      "name": "sweep1219_batch1（18 個模型，含視窗第一批）",
+      "dir": "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/eval/sweep1219_batch1"
+    },
+    {
+      "name": "交換測試 swap1219（10 個 rally：權重 × 推論幀間隔）",
+      "dir": "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/eval/swap1219"
+    },
+    {
+      "name": "all12_last（12 個模型）",
+      "dir": "/train-data-5-hdd/ctchang/final_project/results/eval/all12_last"
+    },
+    {
+      "name": "all5（含 Gaussian 對照）",
+      "dir": "/train-data-5-hdd/ctchang/final_project/results/eval/all5"
+    }
+  ],
+  "eval_globs": [
+    "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/eval/*"
+  ],
+  "launcher_logs": [
+    "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/runs/logs_1219",
+    "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/runs/logs_1220",
+    "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/runs/logs_1221",
+    "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/runs/logs_1221r4"
+  ],
+  "experiments": [
+    {
+      "name": "5view",
+      "group": "舊設定",
+      "run_dir": "/train-data-5-hdd/chenglin/heatformer_finetune/runs/ft_B_1103_v1",
+      "init": "官方權重",
+      "note": "即 ft_B_1103_v1；只在 3 鏡頭那幾支上評分",
+      "settings": {
+        "鏡頭數": 5,
+        "每步幀數": 2,
+        "幀間隔 (s)": "隨機",
+        "attention": false,
+        "smooth loss": 0,
+        "總步數": 40000,
+        "降學習率": "[30000]"
+      }
+    },
+    {
+      "name": "baseline_v3",
+      "group": "舊設定",
+      "run_dir": "/train-data-5-hdd/chlin/TempAttn_HeatFormer_loss/outputs/runs/baseline_v3",
+      "init": "官方權重",
+      "note": "B 組的起點；隨機 2 幀 × 40k 步"
+    },
+    {
+      "name": "control_v5",
+      "group": "A",
+      "run_dir": "/train-data-5-hdd/chlin/TempAttn_HeatFormer_loss/outputs/runs/control_v5",
+      "init": "官方權重",
+      "note": ""
+    },
+    {
+      "name": "control_v3",
+      "group": "A",
+      "run_dir": "/train-data-5-hdd/chlin/TempAttn_HeatFormer_loss/outputs/runs/control_v3",
+      "init": "官方權重",
+      "note": ""
+    },
+    {
+      "name": "temporal_v3",
+      "group": "A",
+      "run_dir": "/train-data-5-hdd/chlin/TempAttn_HeatFormer_loss/outputs/runs/temporal_v3",
+      "init": "官方權重",
+      "note": ""
+    },
+    {
+      "name": "control_smooth_v3",
+      "group": "A",
+      "run_dir": "/train-data-5-hdd/chlin/TempAttn_HeatFormer_loss/outputs/runs/control_smooth_v3",
+      "init": "官方權重",
+      "note": ""
+    },
+    {
+      "name": "smooth_v3",
+      "group": "A",
+      "run_dir": "/train-data-5-hdd/chlin/TempAttn_HeatFormer_loss/outputs/runs/smooth_v3",
+      "init": "官方權重",
+      "note": ""
+    },
+    {
+      "name": "smooth_drop_v3",
+      "group": "A",
+      "run_dir": "/train-data-5-hdd/chlin/TempAttn_HeatFormer_loss/outputs/runs/smooth_drop_v3",
+      "init": "官方權重",
+      "note": "smooth_v3 + view dropout 0.5"
+    },
+    {
+      "name": "smooth_T4_v3",
+      "group": "新：視窗",
+      "run_dir": "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/runs/smooth_T4_v3",
+      "init": "官方權重",
+      "note": ""
+    },
+    {
+      "name": "control_smooth_T4_v3",
+      "group": "新：視窗",
+      "run_dir": "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/runs/control_smooth_T4_v3",
+      "init": "官方權重",
+      "note": ""
+    },
+    {
+      "name": "smooth_gap2_v3",
+      "group": "新：視窗",
+      "run_dir": "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/runs/smooth_gap2_v3",
+      "init": "官方權重",
+      "note": "平滑項 3.5（0.2 s 時平滑項是 0.1 s 的 1.4 倍）"
+    },
+    {
+      "name": "control_smooth_gap2_v3",
+      "group": "新：視窗",
+      "run_dir": "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/runs/control_smooth_gap2_v3",
+      "init": "官方權重",
+      "note": "平滑項 3.5"
+    },
+    {
+      "name": "smooth_T4_gap2_v3",
+      "group": "新：視窗",
+      "run_dir": "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/runs/smooth_T4_gap2_v3",
+      "init": "官方權重",
+      "note": "平滑項 3.5"
+    },
+    {
+      "name": "control_smooth_T4_gap2_v3",
+      "group": "新：視窗",
+      "run_dir": "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/runs/control_smooth_T4_gap2_v3",
+      "init": "官方權重",
+      "note": "平滑項 3.5"
+    },
+    {
+      "name": "smooth_v3_s1",
+      "group": "新：視窗",
+      "run_dir": "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/runs/smooth_v3_s1",
+      "init": "官方權重",
+      "note": "smooth_v3 換 seed 重跑（雜訊尺）"
+    },
+    {
+      "name": "smooth_T16_v3",
+      "group": "新：視窗",
+      "run_dir": "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/runs/smooth_T16_v3",
+      "init": "官方權重",
+      "note": ""
+    },
+    {
+      "name": "smooth_T4_10k_v3",
+      "group": "新：視窗",
+      "run_dir": "/train-data1/chenglin/TempAttn_runs/smooth_T4_10k_v3",
+      "init": "官方權重",
+      "note": "平滑項 5；只跑 10k 步（看過 40k 幀），更新次數和 smooth_v3 一樣",
+      "label": "A T4×0.1s attn 平滑5（10k 步）"
+    },
+    {
+      "name": "smooth_gap2_sm5_v3",
+      "group": "新：視窗",
+      "run_dir": "/train-data1/chenglin/TempAttn_runs/smooth_gap2_sm5_v3",
+      "init": "官方權重",
+      "note": "平滑項 5（smooth_gap2_v3 用 3.5）：檢查 0.2 s 的改善是不是來自較低的平滑權重"
+    },
+    {
+      "name": "temporal_T2_gap2_40k_v3",
+      "group": "新：視窗",
+      "run_dir": "/train-data1/chenglin/TempAttn_runs/temporal_T2_gap2_40k_v3",
+      "init": "官方權重",
+      "note": "T2 沒有平滑項（需要 T≥3）；40k 步、80k 幀，更新次數、幀數、loss 都和 baseline_v3 一樣"
+    },
+    {
+      "name": "smooth_T4_gap4_v3",
+      "group": "新：視窗",
+      "run_dir": "/train-data1/chenglin/TempAttn_runs/smooth_T4_gap4_v3",
+      "init": "官方權重",
+      "note": "平滑項 3.5（和 smooth_T4_gap2_v3 一樣），只把間隔拉到 0.4 s"
+    },
+    {
+      "name": "smooth_v3@gap0.2",
+      "group": "交換測試",
+      "run_dir": null,
+      "init": "官方",
+      "note": "交換測試：smooth_v3 的權重（以 0.1 s 間隔訓練），推論時改用 0.2 s 間隔（FRAME_GAP 10）；只跑 10 個 test rally",
+      "settings": {
+        "鏡頭數": 3,
+        "每步幀數": 8,
+        "幀間隔 (s)": 0.2,
+        "視窗步距": 4,
+        "attention": true,
+        "smooth loss": 5.0,
+        "權重來源": "smooth_v3",
+        "訓練幀間隔 (s)": 0.1
+      },
+      "label": "A T8 attn 平滑5：0.1s 訓練 → 0.2s 推論"
+    },
+    {
+      "name": "smooth_gap2_v3@gap0.1",
+      "group": "交換測試",
+      "run_dir": null,
+      "init": "官方",
+      "note": "交換測試：smooth_gap2_v3 的權重（以 0.2 s 間隔訓練），推論時改用 0.1 s 間隔（FRAME_GAP 0）；只跑 10 個 test rally",
+      "settings": {
+        "鏡頭數": 3,
+        "每步幀數": 8,
+        "幀間隔 (s)": 0.1,
+        "視窗步距": 4,
+        "attention": true,
+        "smooth loss": 3.5,
+        "權重來源": "smooth_gap2_v3",
+        "訓練幀間隔 (s)": 0.2
+      },
+      "label": "A T8 attn 平滑3.5：0.2s 訓練 → 0.1s 推論"
+    },
+    {
+      "name": "baseline_v3+gauss0.5",
+      "group": "後處理",
+      "run_dir": null,
+      "init": "—",
+      "note": "baseline_v3 的預測再做 Gaussian 時間平滑 σ=0.5 幀",
+      "base": "baseline_v3",
+      "sigma": 0.5
+    },
+    {
+      "name": "baseline_v3+gauss1",
+      "group": "後處理",
+      "run_dir": null,
+      "init": "—",
+      "note": "baseline_v3 的預測再做 Gaussian 時間平滑 σ=1 幀",
+      "base": "baseline_v3",
+      "sigma": 1.0
+    },
+    {
+      "name": "initb_smooth_v3",
+      "group": "B（附錄）",
+      "run_dir": "/train-data-5-hdd/chlin/TempAttn_HeatFormer_loss/outputs/runs/initb_smooth_v3",
+      "init": "baseline_v3",
+      "note": "從 baseline_v3 接著訓練 10k（累計 50k 步）"
+    },
+    {
+      "name": "initb_temporal_smooth_v3",
+      "group": "B（附錄）",
+      "run_dir": "/train-data-5-hdd/chlin/TempAttn_HeatFormer_loss/outputs/runs/initb_temporal_smooth_v3",
+      "init": "baseline_v3",
+      "note": "從 baseline_v3 接著訓練 10k（累計 50k 步）"
+    },
+    {
+      "name": "initb_temporal_lr10_v3",
+      "group": "B（附錄）",
+      "run_dir": "/train-data-5-hdd/chlin/TempAttn_HeatFormer_loss/outputs/runs/initb_temporal_lr10_v3",
+      "init": "baseline_v3",
+      "note": "從 baseline_v3 接著訓練 10k（累計 50k 步）；attention lr ×10"
+    },
+    {
+      "name": "initb_smooth20_v3",
+      "group": "B（附錄）",
+      "run_dir": "/train-data-5-hdd/chlin/TempAttn_HeatFormer_loss/outputs/runs/initb_smooth20_v3",
+      "init": "baseline_v3",
+      "note": "從 baseline_v3 接著訓練 10k（累計 50k 步）；平滑項 20；用 last.pth"
+    },
+    {
+      "name": "baseline_v3_extend",
+      "group": "延長訓練",
+      "run_dir": "/train-data1/chenglin/TempAttn_runs/baseline_v3_extend",
+      "init": "接續 baseline_v3 last.pth（起點仍是官方權重）",
+      "note": "第二段：隨機 2 幀 × 40k 步（seed 1，lr 重新從 1e-5、30k 步降）；合計 80k 次更新、160k 幀",
+      "parent": "baseline_v3",
+      "label": "舊 隨機2幀 無attn → 延長到 80k 步（160k 幀）"
+    },
+    {
+      "name": "smooth_T4_gap2_extend",
+      "group": "延長訓練",
+      "run_dir": "/train-data1/chenglin/TempAttn_runs/smooth_T4_gap2_extend",
+      "init": "接續 smooth_T4_gap2_v3 last.pth（起點仍是官方權重）",
+      "note": "第二段：T4×0.2s attn 平滑3.5 × 20k 步（seed 1，lr 重新從 1e-5、15k 步降）；合計 40k 次更新、160k 幀",
+      "parent": "smooth_T4_gap2_v3",
+      "label": "A T4×0.2s attn 平滑3.5 → 延長到 160k 幀"
+    },
+    {
+      "name": "smooth_T4_gap4_extend",
+      "group": "延長訓練",
+      "run_dir": "/train-data1/chenglin/TempAttn_runs/smooth_T4_gap4_extend",
+      "init": "接續 smooth_T4_gap4_v3 last.pth（起點仍是官方權重）",
+      "note": "第二段：T4×0.4s attn 平滑3.5 × 20k 步（seed 1，lr 重新從 1e-5、15k 步降）；合計 40k 次更新、160k 幀",
+      "parent": "smooth_T4_gap4_v3",
+      "label": "A T4×0.4s attn 平滑3.5 → 延長到 160k 幀"
+    },
+    {
+      "name": "smooth_T4_gap8_v3",
+      "group": "新：視窗",
+      "run_dir": "/train-data1/chenglin/TempAttn_runs/smooth_T4_gap8_v3",
+      "init": "官方權重",
+      "note": "平滑項 3.5，間隔 0.8 s（視窗跨 2.4 s）；測試集只剩 188 個檔案（較短的 rally 放不下一個視窗）"
+    },
+    {
+      "name": "control_smooth_T4_gap4_v3",
+      "group": "ablation（0.4 s）",
+      "run_dir": "/train-data1/chenglin/TempAttn_runs/control_smooth_T4_gap4_v3",
+      "init": "官方權重",
+      "note": "attention 關、平滑項 3.5；和 smooth_T4_gap4_v3 只差 attention"
+    },
+    {
+      "name": "control_smooth_T4_gap4_extend",
+      "group": "ablation（0.4 s）",
+      "run_dir": "/train-data1/chenglin/TempAttn_runs/control_smooth_T4_gap4_extend",
+      "init": "接續 control_smooth_T4_gap4_v3 last.pth（起點仍是官方權重）",
+      "note": "第二段 20k 步、seed 1",
+      "parent": "control_smooth_T4_gap4_v3",
+      "label": "A T4×0.4s 無attn 平滑3.5 → 延長到 160k 幀"
+    },
+    {
+      "name": "temporal_T4_gap4_v3",
+      "group": "ablation（0.4 s）",
+      "run_dir": "/train-data1/chenglin/TempAttn_runs/temporal_T4_gap4_v3",
+      "init": "官方權重",
+      "note": "attention 開、平滑項 0；和 smooth_T4_gap4_v3 只差平滑項"
+    },
+    {
+      "name": "temporal_T4_gap4_extend",
+      "group": "ablation（0.4 s）",
+      "run_dir": "/train-data1/chenglin/TempAttn_runs/temporal_T4_gap4_extend",
+      "init": "接續 temporal_T4_gap4_v3 last.pth（起點仍是官方權重）",
+      "note": "第二段 20k 步、seed 1",
+      "parent": "temporal_T4_gap4_v3",
+      "label": "A T4×0.4s attn 無平滑 → 延長到 160k 幀"
+    },
+    {
+      "name": "smooth_T4_gap4_v3_s1",
+      "group": "ablation（0.4 s）",
+      "run_dir": "/train-data1/chenglin/TempAttn_runs/smooth_T4_gap4_v3_s1",
+      "init": "官方權重",
+      "note": "smooth_T4_gap4_v3 換 seed 1（資料順序和初始化不同）"
+    },
+    {
+      "name": "smooth_T4_gap4_s1_extend",
+      "group": "ablation（0.4 s）",
+      "run_dir": "/train-data1/chenglin/TempAttn_runs/smooth_T4_gap4_s1_extend",
+      "init": "接續 smooth_T4_gap4_v3_s1 last.pth（起點仍是官方權重）",
+      "note": "第二段 20k 步、seed 2",
+      "parent": "smooth_T4_gap4_v3_s1",
+      "label": "A T4×0.4s attn 平滑3.5 seed1 → 延長到 160k 幀"
+    },
+    {
+      "name": "baseline_v3_s1",
+      "group": "ablation（0.4 s）",
+      "run_dir": "/train-data1/chenglin/TempAttn_runs/baseline_v3_s1",
+      "init": "官方權重",
+      "note": "baseline_v3 換 seed 1"
+    },
+    {
+      "name": "baseline_v3_s1_extend",
+      "group": "ablation（0.4 s）",
+      "run_dir": "/train-data1/chenglin/TempAttn_runs/baseline_v3_s1_extend",
+      "init": "接續 baseline_v3_s1 last.pth（起點仍是官方權重）",
+      "note": "第二段 40k 步、seed 2",
+      "parent": "baseline_v3_s1",
+      "label": "舊 隨機2幀 無attn seed1 → 延長到 80k 步（160k 幀）"
+    }
+  ],
+  "studies": [
+    {
+      "name": "主要結果：時序模型贏過單幀 baseline",
+      "status": "結論",
+      "question": "從官方權重訓練、看過一樣多的幀，時序模型能不能贏過打散成單幀訓練的 baseline？",
+      "sel": [
+        "baseline_v3",
+        "smooth_T4_gap4_v3",
+        "baseline_v3_extend",
+        "smooth_T4_gap4_extend",
+        "baseline_v3_extend+gauss0.5"
+      ],
+      "ref": "baseline_v3_extend",
+      "pairs": [
+        [
+          "smooth_T4_gap4_extend",
+          "baseline_v3_extend"
+        ],
+        [
+          "smooth_T4_gap4_extend",
+          "baseline_v3_extend+gauss0.5"
+        ],
+        [
+          "smooth_T4_gap4_v3",
+          "baseline_v3"
+        ]
+      ],
+      "conclusion": "- **能。** 160k 幀：smooth_T4_gap4_extend 20.1 對 baseline_v3_extend 20.4，**−0.25 mm**，困難幀 **−0.73**，Accel Error −52，信賴區間都不含 0。\n- 80k 幀：smooth_T4_gap4_v3 和 baseline_v3 打平（−0.07，困難幀 −0.45）；0.8 s 間隔在 188 個檔案上贏 −0.34。\n- 關鍵設定：**T4、取幀間隔 0.4 s 以上、attention、平滑項 3.5**。間隔是最大的因素；attention 在每種視窗都穩定貢獻 0.4–0.7 mm。\n- 時序模型的更新次數只有 baseline 的一半，條件對 baseline 有利。\n- 和 Gaussian 後處理比：全部幀打平，困難幀 −1.11，時序模型在快速動作上有明顯優勢。"
+    },
+    {
+      "name": "A 組：attention × 平滑項",
+      "status": "結論",
+      "question": "在 T8 × 0.1 s 的視窗訓練下，attention 和平滑項（smooth loss）各自有沒有用？兩個疊加呢？",
+      "sel": [
+        "control_v3",
+        "temporal_v3",
+        "control_smooth_v3",
+        "smooth_v3"
+      ],
+      "ref": "control_v3",
+      "pairs": [
+        [
+          "temporal_v3",
+          "control_v3"
+        ],
+        [
+          "control_smooth_v3",
+          "control_v3"
+        ],
+        [
+          "smooth_v3",
+          "control_smooth_v3"
+        ],
+        [
+          "smooth_v3",
+          "control_v3"
+        ]
+      ],
+      "conclusion": "- **attention 有用**：只加 attention −0.39 mm（93% 的檔案變好）；在已有平滑項時再加 attention 也是 −0.39。\n- **平滑項有用，主要是降抖動**：MPJPE −0.43，Accel Error 大降約 −480。\n- **兩者效果可以疊加**：一起加 −0.82 mm，約等於兩者相加。\n- 注意：這組都是 T8 × 0.1 s；後面的實驗發現這個視窗設定本身不是最好的。"
+    },
+    {
+      "name": "attention 開／關（4 種視窗）",
+      "status": "結論",
+      "question": "attention 的增益在不同的 T 和幀間隔下都成立嗎？",
+      "sel": [
+        "control_smooth_v3",
+        "smooth_v3",
+        "control_smooth_T4_v3",
+        "smooth_T4_v3",
+        "control_smooth_gap2_v3",
+        "smooth_gap2_v3",
+        "control_smooth_T4_gap2_v3",
+        "smooth_T4_gap2_v3"
+      ],
+      "ref": "control_smooth_v3",
+      "pairs": [
+        [
+          "smooth_v3",
+          "control_smooth_v3"
+        ],
+        [
+          "smooth_T4_v3",
+          "control_smooth_T4_v3"
+        ],
+        [
+          "smooth_gap2_v3",
+          "control_smooth_gap2_v3"
+        ],
+        [
+          "smooth_T4_gap2_v3",
+          "control_smooth_T4_gap2_v3"
+        ]
+      ],
+      "conclusion": "- **4 種視窗設定下 attention 都穩定變好**：−0.38 到 −0.71 mm，區間都不碰 0，88–97% 的檔案變好；換 seed 的雜訊只有約 0.2 mm。\n- 0.1 s 間隔時 attention 也降低抖動（Accel Error −42、−51）；0.2 s 時幾乎沒有。\n- **增益不大**：比起下面「怎麼取幀」造成的 1.5–2 mm 差距小得多。"
+    },
+    {
+      "name": "視窗：T 與幀間隔",
+      "status": "結論",
+      "question": "固定看過 80k 幀，視窗長度 T（4／8／16）和幀間隔（0.1／0.2 s）怎麼影響結果？",
+      "sel": [
+        "smooth_v3",
+        "smooth_T4_v3",
+        "smooth_gap2_v3",
+        "smooth_T4_gap2_v3",
+        "smooth_T16_v3",
+        "smooth_v3_s1"
+      ],
+      "ref": "smooth_v3",
+      "pairs": [
+        [
+          "smooth_T4_v3",
+          "smooth_v3"
+        ],
+        [
+          "smooth_gap2_v3",
+          "smooth_v3"
+        ],
+        [
+          "smooth_T4_gap2_v3",
+          "smooth_v3"
+        ],
+        [
+          "smooth_T16_v3",
+          "smooth_v3"
+        ],
+        [
+          "smooth_v3_s1",
+          "smooth_v3"
+        ]
+      ],
+      "conclusion": "- **短視窗、大間隔比較好**：T4 −1.57、0.2 s −1.56、兩者一起 −2.29 mm（99% 的檔案變好）。\n- **T16 變差**：+1.01 mm、抖動 +150。\n- 固定看過的幀數時，更新次數 = 幀數 ÷ T，所以 T 越小更新越多（T4 20k 步、T8 10k 步、T16 5k 步）；T 的效果和更新次數綁在一起，見「更新次數 vs 視窗長度」那組。\n- smooth_v3_s1 是換 seed 的同設定：差 −0.23，當作雜訊尺。"
+    },
+    {
+      "name": "交換測試：權重 × 推論間隔",
+      "status": "結論",
+      "test": "swap1219",
+      "question": "0.2 s 間隔的改善是在訓練出來的權重裡，還是來自推論時看比較長的時間範圍？（10 個 test rally）",
+      "sel": [
+        "smooth_v3",
+        "smooth_v3@gap0.2",
+        "smooth_gap2_v3@gap0.1",
+        "smooth_gap2_v3"
+      ],
+      "ref": "smooth_v3",
+      "pairs": [
+        [
+          "smooth_gap2_v3@gap0.1",
+          "smooth_v3"
+        ],
+        [
+          "smooth_gap2_v3",
+          "smooth_v3@gap0.2"
+        ],
+        [
+          "smooth_v3@gap0.2",
+          "smooth_v3"
+        ],
+        [
+          "smooth_gap2_v3",
+          "smooth_gap2_v3@gap0.1"
+        ]
+      ],
+      "conclusion": "- **改善在權重裡**：推論間隔相同時，換成 0.2 s 訓練的權重就好 1.8–2.0 mm。\n- **推論間隔幾乎沒影響**：同一組權重換推論間隔只差 0.1–0.3 mm。\n- 0.2 s 訓練的模型拿 0.1 s 推論照樣好，代表 attention 沒有學到和間隔有關的時序規律；改善來自訓練時抽到的幀比較不重複、比較多樣。"
+    },
+    {
+      "name": "attention 關也一樣：改善來自抽幀",
+      "status": "結論",
+      "question": "T 和間隔帶來的改善，在 attention 關掉時還在嗎？",
+      "sel": [
+        "control_smooth_v3",
+        "control_smooth_T4_v3",
+        "control_smooth_gap2_v3",
+        "control_smooth_T4_gap2_v3"
+      ],
+      "ref": "control_smooth_v3",
+      "pairs": [
+        [
+          "control_smooth_T4_v3",
+          "control_smooth_v3"
+        ],
+        [
+          "control_smooth_gap2_v3",
+          "control_smooth_v3"
+        ],
+        [
+          "control_smooth_T4_gap2_v3",
+          "control_smooth_v3"
+        ]
+      ],
+      "conclusion": "- **一樣在**：attention 關時 T4 −1.24、0.2 s −1.56、兩者一起 −2.26 mm，和 attention 開時差不多。\n- 所以這些改善不是時序建模造成的，而是訓練時怎麼抽幀（更新次數、同一批幀的相似度）造成的，和交換測試的結論一致。"
+    },
+    {
+      "name": "更新次數 vs 視窗長度",
+      "status": "結論",
+      "question": "T4 比 T8 好，是因為短視窗本身，還是只因為更新次數多一倍？",
+      "sel": [
+        "smooth_v3",
+        "smooth_T4_10k_v3",
+        "smooth_T4_v3"
+      ],
+      "ref": "smooth_v3",
+      "pairs": [
+        [
+          "smooth_T4_10k_v3",
+          "smooth_v3"
+        ],
+        [
+          "smooth_T4_v3",
+          "smooth_T4_10k_v3"
+        ]
+      ],
+      "conclusion": "- **短視窗本身沒有優勢，T4 贏是因為更新次數多一倍。** 同樣 10k 步時，T4（只看 40k 幀）比 T8 差 **+1.08 mm**，只有 7% 的檔案較好。\n- T4 從 10k 步加到 20k 步進步 **−2.64 mm**（0% 的檔案變差）：模型離收斂還很遠，訓練量的影響遠大於視窗設計。\n- 推論：之前「固定看過的幀數」比較時，T 越小的設定自動拿到越多更新次數，T 的效果和更新次數是混在一起的。"
+    },
+    {
+      "name": "平滑權重是否造成 0.2 s 的改善",
+      "status": "結論",
+      "question": "0.2 s 的 run 平滑權重是 3.5（0.1 s 是 5），改善會不會只是平滑權重比較低？",
+      "sel": [
+        "smooth_v3",
+        "smooth_gap2_v3",
+        "smooth_gap2_sm5_v3"
+      ],
+      "ref": "smooth_v3",
+      "pairs": [
+        [
+          "smooth_gap2_sm5_v3",
+          "smooth_gap2_v3"
+        ],
+        [
+          "smooth_gap2_sm5_v3",
+          "smooth_v3"
+        ]
+      ],
+      "conclusion": "- **不是平滑權重造成的。** 0.2 s 間隔用平滑權重 5（和 smooth_v3 一樣）時，跟用 3.5 幾乎一樣：−0.02 mm，信賴區間含 0。\n- 改成權重 5 只讓 Accel Error 好 −54，MPJPE 不變。\n- 所以 smooth_gap2_v3 比 smooth_v3 好的 −1.57 mm，完全來自 0.2 s 的取幀間隔（交換測試也確認改善在訓練取樣上）。"
+    },
+    {
+      "name": "間隔再拉大：0.4 s／0.8 s",
+      "status": "結論",
+      "question": "間隔越大越好的趨勢會不會繼續？",
+      "sel": [
+        "smooth_T4_v3",
+        "smooth_T4_gap2_v3",
+        "smooth_T4_gap4_v3",
+        "smooth_T4_gap8_v3",
+        "baseline_v3"
+      ],
+      "ref": "smooth_T4_gap4_v3",
+      "pairs": [
+        [
+          "smooth_T4_gap8_v3",
+          "smooth_T4_gap4_v3"
+        ],
+        [
+          "smooth_T4_gap4_v3",
+          "smooth_T4_gap2_v3"
+        ],
+        [
+          "smooth_T4_gap2_v3",
+          "smooth_T4_v3"
+        ],
+        [
+          "smooth_T4_gap8_v3",
+          "baseline_v3"
+        ],
+        [
+          "smooth_T4_gap4_v3",
+          "baseline_v3"
+        ]
+      ],
+      "conclusion": "- **間隔越大越好，到 0.8 s 還在進步**：0.1 → 0.2 s −0.71，0.2 → 0.4 s −0.55，0.4 → 0.8 s −0.25（74% 的檔案較好，困難幀 −0.57）。每加倍一次的增益在變小。\n- **smooth_T4_gap8_v3 贏過 baseline_v3：−0.34 mm** [−0.42, −0.27]，困難幀 −0.99，Accel Error 一樣；同樣 80k 幀、更新次數只有一半。\n- 代價：視窗跨 2.4 s，較短的 rally 放不下，測試集剩 188 個檔案（本組的數字都用這 188 個檔案算）。\n- 下一步可以試 gap8 延長訓練，或 T4×1.6 s（測試集會再變少）。",
+      "test": "gap8"
+    },
+    {
+      "name": "時序模型 vs 單幀 baseline（同資料量）",
+      "status": "結論",
+      "question": "看過一樣多的資料，時序模型能不能贏過打散成單幀訓練的 baseline_v3？",
+      "sel": [
+        "baseline_v3",
+        "smooth_T4_gap4_v3",
+        "smooth_T4_gap2_v3",
+        "control_smooth_T4_gap2_v3",
+        "temporal_T2_gap2_40k_v3"
+      ],
+      "ref": "baseline_v3",
+      "pairs": [
+        [
+          "smooth_T4_gap4_v3",
+          "baseline_v3"
+        ],
+        [
+          "smooth_T4_gap2_v3",
+          "baseline_v3"
+        ],
+        [
+          "control_smooth_T4_gap2_v3",
+          "baseline_v3"
+        ],
+        [
+          "temporal_T2_gap2_40k_v3",
+          "baseline_v3"
+        ]
+      ],
+      "conclusion": "- **smooth_T4_gap4_v3 追平 baseline_v3**：全部幀 −0.07 mm [−0.13, +0.01]（59% 的檔案較好），**困難幀 −0.45 mm**、Accel Error −28，信賴區間都不含 0。更新次數只有 baseline 的一半（20k vs 40k）。\n- temporal_T2_gap2_40k_v3 和 baseline_v3 的更新次數、幀數、loss 完全一樣，只差「成對取 0.2 s 的幀 + attention」，**還輸 +0.33 mm**：只有 2 幀時，時間資訊不足以抵消取樣多樣性的損失，而且 T=2 沒有平滑項。\n- attention 關的 T4×0.2s 輸 +0.87，開了輸 +0.46：attention 仍有幫助。\n- 0.8 s 間隔的 smooth_T4_gap8_v3 在它的 188 個檔案上**贏 −0.34 mm**（見「間隔再拉大」）。\n- 兩邊都延長到 160k 幀後，smooth_T4_gap4_extend **贏 −0.25 mm**（見「延長訓練」）。"
+    },
+    {
+      "name": "延長訓練：同樣 160k 幀",
+      "status": "結論",
+      "question": "兩邊都從各自的 checkpoint 再看 80k 幀（共 160k 幀，起點都是官方權重），時序模型能不能贏過單幀 baseline？",
+      "sel": [
+        "baseline_v3_extend",
+        "smooth_T4_gap4_extend",
+        "smooth_T4_gap2_extend",
+        "baseline_v3_extend+gauss0.5",
+        "baseline_v3",
+        "smooth_T4_gap4_v3"
+      ],
+      "ref": "baseline_v3_extend",
+      "pairs": [
+        [
+          "smooth_T4_gap4_extend",
+          "baseline_v3_extend"
+        ],
+        [
+          "smooth_T4_gap2_extend",
+          "baseline_v3_extend"
+        ],
+        [
+          "smooth_T4_gap4_extend",
+          "baseline_v3_extend+gauss0.5"
+        ],
+        [
+          "smooth_T4_gap4_extend",
+          "smooth_T4_gap2_extend"
+        ],
+        [
+          "baseline_v3_extend",
+          "baseline_v3"
+        ],
+        [
+          "smooth_T4_gap4_extend",
+          "smooth_T4_gap4_v3"
+        ]
+      ],
+      "conclusion": "- **smooth_T4_gap4_extend 贏過 baseline_v3_extend：全部幀 −0.25 mm** [−0.34, −0.17]（63% 的檔案較好），**困難幀 −0.73**，PA-MPJPE −0.15，Accel Error −52；信賴區間都不含 0。\n- 條件對 baseline 有利：兩邊都是 160k 幀、起點都是官方權重，baseline 的更新次數是兩倍（80k vs 40k）。\n- smooth_T4_gap2_extend 仍輸 +0.21（困難幀 −0.14 分不出），所以 0.4 s 間隔是贏的關鍵：gap4_extend 比 gap2_extend 好 −0.46。\n- 延長訓練對每個模型都有大幅幫助（−1.8 ~ −2.0 mm，幾乎所有檔案變好）：原本 80k 幀的模型都離收斂很遠。\n- 和 Gaussian 後處理的 baseline_v3_extend+gauss0.5 比：全部幀打平（+0.00），**困難幀 −1.11**、PA-MPJPE −0.31；後處理只是把快速動作抹平。\n- 和 5 鏡頭的 5view 比只差 +0.46（困難幀 +0.14 分不出）。\n- 第二段的 Adam 和學習率重新開始、seed 1；兩邊做法相同。"
+    },
+    {
+      "name": "ablation：attention × 平滑項（0.4 s、160k 幀）",
+      "status": "待結果",
+      "question": "在最終設定（T4、0.4 s、延長到 160k 幀）下，attention 和平滑項各貢獻多少？",
+      "sel": [
+        "baseline_v3_extend",
+        "smooth_T4_gap4_extend",
+        "control_smooth_T4_gap4_extend",
+        "temporal_T4_gap4_extend"
+      ],
+      "ref": "baseline_v3_extend",
+      "pairs": [
+        [
+          "smooth_T4_gap4_extend",
+          "control_smooth_T4_gap4_extend"
+        ],
+        [
+          "smooth_T4_gap4_extend",
+          "temporal_T4_gap4_extend"
+        ],
+        [
+          "control_smooth_T4_gap4_extend",
+          "baseline_v3_extend"
+        ],
+        [
+          "temporal_T4_gap4_extend",
+          "baseline_v3_extend"
+        ]
+      ],
+      "conclusion": "- 三個模型都從官方權重訓練 80k 幀，再延長到 160k 幀；只差 attention 開關和平滑項。\n- smooth − control_smooth = attention 的貢獻；smooth − temporal = 平滑項的貢獻。\n- 第一段（80k 幀）的版本也會推論，可以看 80k 幀下的同樣拆解。\n- attention 和平滑項都關的 control_T4_gap4 排在第二輪。**待結果（約 12/22 上午）。**"
+    },
+    {
+      "name": "換 seed：主要結論重現",
+      "status": "待結果",
+      "question": "換一組 seed 從頭重跑兩段，時序模型贏 baseline 的結果還在嗎？",
+      "sel": [
+        "baseline_v3_extend",
+        "smooth_T4_gap4_extend",
+        "baseline_v3_s1_extend",
+        "smooth_T4_gap4_s1_extend"
+      ],
+      "ref": "baseline_v3_s1_extend",
+      "pairs": [
+        [
+          "smooth_T4_gap4_s1_extend",
+          "baseline_v3_s1_extend"
+        ],
+        [
+          "smooth_T4_gap4_extend",
+          "baseline_v3_extend"
+        ],
+        [
+          "smooth_T4_gap4_s1_extend",
+          "smooth_T4_gap4_extend"
+        ],
+        [
+          "baseline_v3_s1_extend",
+          "baseline_v3_extend"
+        ]
+      ],
+      "conclusion": "- 第一段用 seed 1、第二段用 seed 2（原本是 0 → 1），兩邊做法一樣。\n- 原本的結果：smooth_T4_gap4_extend − baseline_v3_extend = −0.25 mm（困難幀 −0.73）。\n- 若 seed 1 那對的差距也明顯小於 0，主要結論就不是訓練隨機性造成的；同模型換 seed 的差距可當雜訊大小。**待結果（約 12/22 上午）。**"
+    },
+    {
+      "name": "後處理平滑 vs 訓練時的平滑",
+      "status": "結論",
+      "question": "直接把 baseline_v3 的預測做 Gaussian 時間平滑，和訓練時加平滑項／attention 比起來如何？",
+      "sel": [
+        "baseline_v3",
+        "baseline_v3+gauss0.5",
+        "baseline_v3+gauss1",
+        "smooth_T4_gap2_v3",
+        "smooth_T4_gap4_v3"
+      ],
+      "ref": "baseline_v3",
+      "pairs": [
+        [
+          "baseline_v3+gauss0.5",
+          "baseline_v3"
+        ],
+        [
+          "baseline_v3+gauss1",
+          "baseline_v3"
+        ],
+        [
+          "smooth_T4_gap2_v3",
+          "baseline_v3+gauss0.5"
+        ],
+        [
+          "smooth_T4_gap4_v3",
+          "baseline_v3+gauss0.5"
+        ]
+      ],
+      "conclusion": "- **σ = 0.5 幀的後處理兩項都好**：MPJPE −0.33、Accel Error −681。\n- σ = 1 幀太強：抖動不減反增，MPJPE 大幅變差。\n- **目前最好的時序模型在兩項都輸給 baseline_v3 + σ 0.5 平滑**（MPJPE +0.79、Accel Error +609），所以「時序模型比較不抖」目前站不住；報告裡任何時序模型都應該和這個後處理對照比。\n- 加入 smooth_T4_gap4_v3：對 baseline_v3+gauss0.5 全部幀 +0.26，但**困難幀 −0.74**（70% 的檔案較好）。Gaussian 後處理在動作快的幀會把姿勢抹平，時序模型在困難幀有優勢。"
+    },
+    {
+      "name": "換 seed（雜訊尺）",
+      "status": "結論",
+      "question": "同一個設定只換隨機種子，test 會差多少？",
+      "sel": [
+        "smooth_v3",
+        "smooth_v3_s1"
+      ],
+      "ref": "smooth_v3",
+      "pairs": [
+        [
+          "smooth_v3_s1",
+          "smooth_v3"
+        ]
+      ],
+      "conclusion": "- 差 −0.23 mm（區間 [−0.31, −0.15]），Accel Error 幾乎不變。\n- 成對比較的區間只反映測試檔案的抽樣，不含訓練的隨機性；**小於約 0.2–0.3 mm 的差異要保守看待**。"
+    },
+    {
+      "name": "B 組：從 baseline_v3 接著訓練（附錄）",
+      "status": "部分",
+      "question": "先用單幀訓練，再從 baseline_v3 接著做時序訓練，會不會比較好？",
+      "sel": [
+        "baseline_v3",
+        "initb_smooth_v3",
+        "initb_temporal_smooth_v3",
+        "initb_temporal_lr10_v3",
+        "initb_smooth20_v3"
+      ],
+      "ref": "initb_smooth_v3",
+      "pairs": [
+        [
+          "initb_temporal_smooth_v3",
+          "initb_smooth_v3"
+        ],
+        [
+          "initb_smooth_v3",
+          "baseline_v3"
+        ],
+        [
+          "initb_temporal_smooth_v3",
+          "baseline_v3"
+        ],
+        [
+          "initb_temporal_lr10_v3",
+          "initb_smooth_v3"
+        ],
+        [
+          "initb_smooth20_v3",
+          "initb_smooth_v3"
+        ]
+      ],
+      "conclusion": "- 接著做時序訓練後比 baseline_v3 好約 1 mm（initb_temporal_smooth_v3 −0.99），attention 一樣貢獻 −0.39。\n- **缺一個關鍵對照**：這些模型比 baseline_v3 多訓練了 10k 步，贏可能只是因為訓練比較久；需要「baseline_v3 用單幀再多訓練同樣多」的 run 才能下結論。\n- 平滑項 20 太強（+1.64）；attention 學習率 ×10 沒有比較好。"
+    }
+  ]
+}

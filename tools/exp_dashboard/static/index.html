@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TempAttn_HeatFormer 實驗分析</title>
+<link rel="stylesheet" href="style.css">
+<script>{ const t = localStorage.getItem('dash-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; }</script>
+</head>
+<body class="viz-root">
+<header>
+  <h1>TempAttn_HeatFormer 實驗分析</h1>
+  <div class="controls">
+    <label>測試集 <select id="test"></select></label>
+    <label>對照 <select id="ref"></select></label>
+    <span class="theme" title="外觀">外觀 <span class="seg" id="theme"><button data-v="auto">自動</button><button data-v="light">淺色</button><button data-v="dark">深色</button></span></span>
+    <button id="reload" title="重新讀取 log 與 eval">重新讀取</button>
+  </div>
+</header>
+<div class="layout">
+  <aside id="side">
+    <div class="side-head">
+      <span>選實驗（最多 8 個）</span>
+      <button id="clear" class="link">清除</button>
+    </div>
+    <div class="presets" id="presets"></div>
+    <div id="list"></div>
+  </aside>
+  <main>
+    <nav id="tabs">
+      <button data-tab="overview" class="on">總覽</button>
+      <button data-tab="studies">實驗分組</button>
+      <button data-tab="pairs">成對比較</button>
+      <button data-tab="curves">訓練曲線</button>
+      <button data-tab="breakdown">細分</button>
+      <button data-tab="timeline">時間軸</button>
+      <button data-tab="valtest">val 對 test</button>
+      <button data-tab="frames">取幀方式</button>
+    </nav>
+    <div id="msg"></div>
+    <section id="view"></section>
+  </main>
+</div>
+<div id="tip" role="tooltip"></div>
+<script src="charts.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -11,7 +11,7 @@
   ],
   "evals": [
     {
-      "name": "sweep1221_all（29 個模型，含延長訓練）",
+      "name": "sweep1221_all（27 個模型，含延長訓練）",
       "dir": "/train-data-5-hdd/chenglin/TempAttn_HeatFormer/outputs/eval/sweep1221_all"
     },
     {
